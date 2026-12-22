@@ -41,6 +41,7 @@ test('history: quick edits become one version and one file', async () => {
   assert.deepEqual(await Promise.all(h.map((v) => s.versionContent(p.id, v.id))), ['four', 'three', 'two']);
   await s.savePage(p.id, 'four', undefined); // no change
   assert.equal((await s.history(p.id)).length, 3);
+  clock.t += 1000;
   await s.restoreVersion(p.id, h[2].id);
   assert.equal(await s.content(await s.page(p.id)), 'two');
   assert.match((await s.history(p.id))[0].note!, /^Restored from/);
