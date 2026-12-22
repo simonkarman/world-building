@@ -1,0 +1,182 @@
+import type { McpKey, Person, Role } from '@world-building/core';
+import type { BackupInfo } from './api.ts';
+import { IC } from './icons.ts';
+import { forgetPages, type Mounted } from './page.ts';
+import { S, canEdit, change } from './state.ts';
+import { $, attempt, confirm, dialog, esc, plural, toast, when } from './ui.ts';
+
+type Section = 'world' | 'mcp' | 'export' | 'deleted' | 'people' | 'backups';
+let section: Section | undefined;
+/** Set by the app: reads the list of worlds again, and goes to one. */
+export const settingsHooks = { worlds: async (_go?: string) => undefined as void };
+
+export function mountSettings(root: HTMLElement): Mounted {
+  const all: [Section, string, boolean][] = [
+    ['world', 'World', S.me.admin], ['mcp', 'MCP', S.me.admin], ['export', 'Export', true], ['deleted', 'Deleted', canEdit()], ['people', 'People', S.me.admin], ['backups', 'Backups', S.me.admin],
+  ];
+  const mine = all.filter(([, , ok]) => ok);
+  if (!section || !mine.some(([s]) => s === section)) section = mine[0][0];
+  root.innerHTML = `<div class="sheet"><header class="shtop"><h1>Settings</h1></header><nav class="subnav" aria-label="Settings">${mine.map(([s, n]) => `<button data-s="${s}">${n}</button>`).join('')}</nav><section></section></div>`;
+  const body = $('section', root);
+  const show = () => {
+    for (const b of root.querySelectorAll<HTMLElement>('[data-s]')) b.setAttribute('aria-current', String(b.dataset.s === section));
+    body.onclick = body.onsubmit = null;
+    ({ world: worldSection, mcp: mcpSection, export: exportSection, deleted: deletedSection, people: peopleSection, backups: backupSection })[section!](body);
+  };
+  $('.subnav', root).onclick = (e) => { const s = (e.target as HTMLElement).dataset.s as Section | undefined; if (s) { section = s; show(); } };
+  show();
+  return { dispose: () => undefined, refresh: () => undefined };
+}
+
+const worldFields = (w: { name?: string; icon?: string; description?: string; instructions?: string }) => `
+  <div class="two"><label>Name<input class="in" name="name" required value="${esc(w.name)}"></label><label class="narrow">Icon<input class="in" name="icon" value="${esc(w.icon)}" placeholder="🌍"></label></div>
+  <label>Description<textarea class="in" name="description" rows="3">${esc(w.description)}</textarea></label>
+  <label>Instructions for AI<textarea class="in" name="instructions" rows="6" placeholder="Tone, rules of this world, what to leave alone…">${esc(w.instructions)}</textarea><small>Every AI that connects to this world gets this text.</small></label>`;
+
+function worldSection(el: HTMLElement) {
+  el.innerHTML = `<form>${worldFields(S.view.data.world)}<div class="foot"><button class="btn primary">Save</button></div></form>
+    <h2>Another world</h2><p>A world has its own pages, timeline, people and MCP keys.</p><button class="btn" data-new>New world</button>`;
+  el.onsubmit = (e) => { e.preventDefault(); void change(() => S.world.update(Object.fromEntries(new FormData(e.target as HTMLFormElement)) as never), 'Saved.').then(() => settingsHooks.worlds()); };
+  $('[data-new]', el).onclick = newWorld;
+}
+export function newWorld() {
+  dialog('New world', `<form>${worldFields({})}<div class="dfoot"><button class="btn primary">Create</button></div></form>`, (el, close) => {
+    $<HTMLFormElement>('form', el).onsubmit = async (e) => {
+      e.preventDefault();
+      const w = await attempt(() => S.api.createWorld(Object.fromEntries(new FormData(e.target as HTMLFormElement)) as never));
+      if (w) { close(); await settingsHooks.worlds(w.id); }
+    };
+  });
+}
+
+/* ---------- MCP ---------- */
+const mcpUrl = () => `${location.origin}/mcp`;
+const roleName: Record<Role, string> = { viewer: 'Viewer', editor: 'Editor' };
+function mcpSection(el: HTMLElement) {
+  const paint = (keys: McpKey[]) => {
+    el.innerHTML = `<p>With a key, an AI can use <b>${esc(S.view.data.world.name)}</b> through MCP. A key never reaches another world.</p>
+      <form class="line"><input class="in" name="name" placeholder="Name, such as Claude" aria-label="Name" required><select class="in" name="role" aria-label="Role"><option value="editor">Editor: read and change</option><option value="viewer">Viewer: only read</option></select><button class="btn primary">Create key</button></form>
+      ${keys.length ? `<ul class="rows">${keys.map((k) => `<li><span class="grow"><b>${esc(k.name)}</b><small>${roleName[k.role]} · ends in ${esc(k.keyHint)} · ${k.lastSeen ? `used ${esc(when(k.lastSeen))}` : 'not used yet'}</small></span><button class="btn small" data-revoke="${esc(k.id)}">Revoke</button></li>`).join('')}</ul>` : '<p class="none">No keys yet.</p>'}
+      <h2>Address</h2><p class="copyline"><code>${esc(mcpUrl())}</code><button class="ib" data-copy="${esc(mcpUrl())}" aria-label="Copy address">${IC.copy}</button></p>`;
+  };
+  const load = async () => { const k = await attempt(() => S.world.keys()); if (k) paint(k); };
+  el.innerHTML = '<p class="wait">Loading…</p>';
+  void load();
+  el.onsubmit = (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target as HTMLFormElement);
+    void attempt(async () => { const r = await S.world.createKey(String(f.get('name')), f.get('role') as Role); await load(); showKey(r.key); });
+  };
+  el.onclick = (e) => {
+    const t = (e.target as HTMLElement).closest<HTMLElement>('[data-revoke],[data-copy]');
+    if (t?.dataset.copy) copy(t.dataset.copy);
+    if (t?.dataset.revoke) confirm('Revoke this key?', 'The AI that uses it can\'t reach this world any more.', 'Revoke', async () => { await S.world.revokeKey(t.dataset.revoke!); await load(); });
+  };
+}
+const copy = (text: string) => void navigator.clipboard.writeText(text).then(() => toast('Copied.'), () => toast('Could not copy. Select the text instead.'));
+function showKey(key: string) {
+  const name = S.view.data.world.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'world';
+  const block = (title: string, code: string) => `<h3>${title}</h3><div class="snip"><pre>${esc(code)}</pre><button class="ib" data-copy="${esc(code)}" aria-label="Copy">${IC.copy}</button></div>`;
+  dialog('Your new key', `<p>Copy it now. It is not shown again.</p>${block('Key', key)}
+    ${block('Claude Code', `claude mcp add --transport http ${name} ${mcpUrl()} --header "Authorization: Bearer ${key}"`)}
+    ${block('Codex (~/.codex/config.toml)', `[mcp_servers.${name}]\nurl = "${mcpUrl()}"\nhttp_headers = { Authorization = "Bearer ${key}" }`)}
+    <h3>Claude app</h3><p>Add a custom connector with the address ${esc(mcpUrl())} and the request header <code>Authorization: Bearer</code> followed by the key.</p>`, (el) => {
+    el.addEventListener('click', (e) => { const t = (e.target as HTMLElement).closest<HTMLElement>('[data-copy]'); if (t) copy(t.dataset.copy!); });
+  }, true);
+}
+
+/* ---------- export ---------- */
+function exportSection(el: HTMLElement) {
+  el.innerHTML = `<ul class="rows"><li><span class="grow"><b>PDF</b><small>A book of this world: title page, table of contents, every page with its properties, and links that work.</small></span><button class="btn" data-as="pdf">Make PDF</button></li>
+    <li><span class="grow"><b>Zip</b><small>Every page as a Markdown file in its folder, with the images. Good for keeping a copy, or for another app.</small></span><button class="btn" data-as="zip">Make zip</button></li></ul>`;
+  el.onclick = async (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-as]');
+    if (!b) return;
+    const label = b.textContent;
+    b.disabled = true;
+    const say = (s: string) => { b.textContent = s; };
+    say('Reading…');
+    await attempt(async () => {
+      const { collect, save } = await import('./export/collect.ts');
+      const data = await collect((n, of) => say(`${n} of ${of}`));
+      say('Making…');
+      const blob = b.dataset.as === 'pdf' ? await (await import('./export/pdf.ts')).makePdf(data) : await (await import('./export/zip.ts')).makeZip(data);
+      save(blob, `${S.view.data.world.name}.${b.dataset.as}`);
+    });
+    b.disabled = false;
+    b.textContent = label;
+  };
+}
+
+/* ---------- deleted ---------- */
+function deletedSection(el: HTMLElement) {
+  const load = async () => {
+    const list = await attempt(() => S.world.deleted());
+    if (list) el.innerHTML = `<p>What was deleted in the last 48 hours can come back. For anything older, use a backup.</p>${list.length ? `<ul class="rows">${list.map((d) => `<li><span class="grow"><b>${esc(d.title)}</b><small>${d.kind === 'folder' ? `Folder with ${plural(d.pages, 'page')}` : 'Page'} · ${esc(when(d.at))} · ${esc(d.by)}</small></span><button class="btn small" data-id="${esc(d.id)}">Restore</button></li>`).join('')}</ul>` : '<p class="none">Nothing here.</p>'}`;
+  };
+  el.innerHTML = '<p class="wait">Loading…</p>';
+  void load();
+  el.onclick = async (e) => { const id = (e.target as HTMLElement).dataset.id; if (id) { await change(() => S.world.restoreDeleted(id), 'Restored.'); await load(); } };
+}
+
+/* ---------- people ---------- */
+function peopleSection(el: HTMLElement) {
+  let people: Person[] = [];
+  const access = (p: Person) => p.admin ? 'Admin: every world' : S.me.worlds.filter((w) => p.worlds[w.id]).map((w) => `${w.name} (${p.worlds[w.id]})`).join(', ') || 'No worlds yet';
+  const load = async () => {
+    const r = await attempt(() => S.api.people());
+    if (!r) return;
+    people = r;
+    el.innerHTML = `<p>People see only the worlds you add them to.</p><form class="line"><input class="in" type="email" name="email" placeholder="Email address" aria-label="Email address" required><button class="btn primary">Invite</button></form>
+      <ul class="rows">${people.map((p) => `<li><span class="grow"><b>${esc(p.email)}</b><small>${esc(access(p))}${p.status === 'invited' ? ' · has not signed in yet' : ''}</small></span><button class="btn small" data-edit="${esc(p.email)}">Change</button></li>`).join('')}</ul>`;
+  };
+  const edit = (p: Person) => dialog(p.email, `<form><label class="check"><input type="checkbox" name="admin" ${p.admin ? 'checked' : ''} ${p.email === S.me.email ? 'disabled' : ''}>Admin: can edit every world and manage people, keys and backups</label>
+    <div class="roles" ${p.admin ? 'hidden' : ''}>${S.me.worlds.map((w) => `<label class="role"><span>${esc(w.icon ?? '')} ${esc(w.name)}</span><select class="in" name="${w.id}">${(['', 'viewer', 'editor'] as const).map((r) => `<option value="${r}" ${(p.worlds[w.id] ?? '') === r ? 'selected' : ''}>${r ? roleName[r] : 'No access'}</option>`).join('')}</select></label>`).join('')}</div>
+    <div class="dfoot">${p.email === S.me.email ? '' : '<button type="button" class="btn danger" data-remove>Remove</button>'}${p.status === 'invited' ? '<button type="button" class="btn" data-again>Send invite again</button>' : ''}<button class="btn primary">Save</button></div></form>`, (d, close) => {
+    const form = $<HTMLFormElement>('form', d);
+    form.onchange = () => { $('.roles', d).hidden = $<HTMLInputElement>('[name=admin]', d).checked; };
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const worlds = Object.fromEntries(S.me.worlds.flatMap((w) => { const r = $<HTMLSelectElement>(`[name="${w.id}"]`, d).value as Role | ''; return r ? [[w.id, r]] : []; }));
+      const admin = $<HTMLInputElement>('[name=admin]', d).checked;
+      if (await attempt(async () => { await S.api.setPerson(p.email, { worlds, ...(admin === p.admin ? {} : { admin }) }); return true; })) { close(); await load(); }
+    };
+    const again = d.querySelector<HTMLElement>('[data-again]'), remove = d.querySelector<HTMLElement>('[data-remove]');
+    if (again) again.onclick = () => void attempt(async () => { await S.api.resend(p.email); toast('Invite sent.'); });
+    if (remove) remove.onclick = () => { close(); confirm(`Remove ${p.email}?`, 'They can\'t sign in any more. What they wrote stays.', 'Remove', async () => { await S.api.removePerson(p.email); await load(); }); };
+  });
+  el.innerHTML = '<p class="wait">Loading…</p>';
+  void load();
+  el.onclick = (e) => { const p = people.find((x) => x.email === (e.target as HTMLElement).dataset.edit); if (p) edit(p); };
+  el.onsubmit = (e) => {
+    e.preventDefault();
+    const email = String(new FormData(e.target as HTMLFormElement).get('email')).trim().toLowerCase();
+    void attempt(async () => { await S.api.invite(email); await load(); const p = people.find((x) => x.email === email); if (p) edit(p); });
+  };
+}
+
+/* ---------- backups ---------- */
+function backupSection(el: HTMLElement) {
+  const kind: Record<BackupInfo['kind'], string> = { nightly: 'Nightly', manual: 'Made by hand', 'before-restore': 'Before a restore' };
+  const name = esc(S.view.data.world.name);
+  const load = async () => {
+    const list = await attempt(() => S.api.backups());
+    if (list) el.innerHTML = `<p>A backup of all worlds is made every night and kept for a year. Restoring puts back <b>${name}</b> only; people and keys stay as they are.</p><button class="btn" data-make>Back up now</button>
+      ${list.length ? `<ul class="rows">${list.map((b) => `<li><span class="grow"><b>${esc(when(b.createdAt))}</b><small>${kind[b.kind]} · ${Math.max(1, Math.round(b.size / 1000))} KB</small></span><button class="btn small" data-restore="${esc(b.name)}">Restore</button><button class="ib" data-del="${esc(b.name)}" aria-label="Delete backup">${IC.x}</button></li>`).join('')}</ul>` : '<p class="none">No backups yet.</p>'}`;
+  };
+  const restore = async (b: string) => {
+    const r = await change(() => S.world.restore(b));
+    forgetPages();
+    await load();
+    if (r) toast(`Restored ${plural(r.pages, 'page')}.`, { label: 'Undo', run: () => void restore(r.safety) });
+  };
+  el.innerHTML = '<p class="wait">Loading…</p>';
+  void load();
+  el.onclick = (e) => {
+    const t = (e.target as HTMLElement).closest<HTMLElement>('[data-make],[data-restore],[data-del]');
+    if (!t) return;
+    if ('make' in t.dataset) void attempt(async () => { await S.api.backup(); toast('Backup made.'); await load(); });
+    else if (t.dataset.restore) confirm(`Restore ${S.view.data.world.name}?`, 'Pages, folders, maps and history go back to how they were then. A backup of now is made first, so you can undo this.', 'Restore', () => restore(t.dataset.restore!));
+    else confirm('Delete this backup?', 'This can\'t be undone.', 'Delete', async () => { await S.api.removeBackup(t.dataset.del!); await load(); });
+  };
+}

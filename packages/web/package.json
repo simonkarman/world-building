@@ -1,0 +1,33 @@
+{
+  "name": "@world-building/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "6.20.4",
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/lang-markdown": "6.5.3",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.4",
+    "@expo-google-fonts/literata": "0.4.3",
+    "@fontsource-variable/inter": "5.3.2",
+    "@fontsource-variable/literata": "5.3.1",
+    "@lezer/highlight": "1.2.5",
+    "@world-building/core": "*",
+    "d3-force": "3.0.1",
+    "dompurify": "3.5.2",
+    "fflate": "0.8.4",
+    "marked": "18.3.0",
+    "pdfmake": "0.3.16"
+  },
+  "devDependencies": {
+    "@types/d3-force": "3.0.10",
+    "@types/pdfmake": "0.3.6",
+    "vite": "8.4.0"
+  }
+}

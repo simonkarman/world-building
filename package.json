@@ -1,0 +1,26 @@
+{
+  "name": "world-building",
+  "private": true,
+  "type": "module",
+  "description": "A world-building wiki of linked Markdown pages that AI can read and write through MCP.",
+  "workspaces": [
+    "packages/*",
+    "infra"
+  ],
+  "scripts": {
+    "local": "tsx scripts/local.ts",
+    "typecheck": "tsc -p packages/core && tsc -p packages/backend && tsc -p packages/web && tsc -p infra && tsc -p scripts",
+    "test": "node --import tsx --test packages/*/test/*.test.ts",
+    "build:web": "npm run build -w @world-building/web",
+    "synth": "npm run synth -w @world-building/infra",
+    "deploy": "./scripts/deploy.sh"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.7",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
