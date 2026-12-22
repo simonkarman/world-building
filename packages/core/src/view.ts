@@ -1,5 +1,7 @@
 import { nameKey } from './markdown.ts';
-import type { Folder, Page, WorldData } from './model.ts';
+import { TOP, type Folder, type Page, type WorldData } from './model.ts';
+
+export type Child = { kind: 'folder'; item: Folder } | { kind: 'page'; item: Page };
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, 'en', { numeric: true, sensitivity: 'base' });
 
@@ -23,8 +25,19 @@ export class WorldView {
   byName(name: string) { return this.names.get(nameKey(name)); }
   folder(id: string | null | undefined) { return id ? this.folders.get(id) : undefined; }
 
-  foldersIn(parentId: string | null) { return this.data.folders.filter((f) => f.parentId === parentId).sort(byName); }
-  pagesIn(folderId: string | null) { return this.data.pages.filter((p) => p.folderId === folderId).sort(byName); }
+  /** What is in a folder, in the order people gave it. The rest follows: folders by name, then pages by name. */
+  children(folderId: string | null): Child[] {
+    const all: Child[] = [
+      ...this.data.folders.filter((f) => f.parentId === folderId).sort(byName).map((item): Child => ({ kind: 'folder', item })),
+      ...this.data.pages.filter((p) => p.folderId === folderId).sort(byName).map((item): Child => ({ kind: 'page', item })),
+    ];
+    const at = new Map(this.data.order[folderId ?? TOP]?.map((id, i) => [id, i]));
+    return at.size ? all.sort((a, b) => (at.get(a.item.id) ?? at.size) - (at.get(b.item.id) ?? at.size)) : all;
+  }
+  foldersIn(parentId: string | null) { return this.children(parentId).flatMap((c) => c.kind === 'folder' ? [c.item] : []); }
+  pagesIn(folderId: string | null) { return this.children(folderId).flatMap((c) => c.kind === 'page' ? [c.item] : []); }
+  /** All pages in the order of the tree, from top to bottom. */
+  inOrder(folderId: string | null = null): Page[] { return this.children(folderId).flatMap((c) => c.kind === 'page' ? [c.item] : this.inOrder(c.item.id)); }
   /** A folder and every folder under it. */
   under(folderId: string): Set<string> {
     const out = new Set([folderId]);

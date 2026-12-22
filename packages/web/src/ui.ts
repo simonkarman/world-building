@@ -98,9 +98,9 @@ export function ask(title: string, value: string, button: string, run: (v: strin
   });
 }
 
-/** Asks for a yes before something that takes things away. */
-export function confirm(title: string, text: string, button: string, run: () => Promise<unknown>) {
-  dialog(title, `<p>${esc(text)}</p><div class="dfoot"><button class="btn" data-no>Cancel</button><button class="btn danger" data-yes autofocus>${esc(button)}</button></div>`, (el, close) => {
+/** Asks for a yes first. */
+export function confirm(title: string, text: string, button: string, run: () => Promise<unknown>, danger = true) {
+  dialog(title, `<p>${esc(text)}</p><div class="dfoot"><button class="btn" data-no>Cancel</button><button class="btn ${danger ? 'danger' : 'primary'}" data-yes autofocus>${esc(button)}</button></div>`, (el, close) => {
     $('[data-no]', el).onclick = close;
     $('[data-yes]', el).onclick = () => { close(); void attempt(run); };
   });

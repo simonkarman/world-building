@@ -49,14 +49,16 @@ async function full(s: WorldService, v: WorldView, p: Page) {
 export const TOOLS: ToolDef[] = [
   {
     name: 'get_overview', title: 'Overview of the world', needs: 'viewer',
-    description: 'What this world is, its folders with the pages in them, and its maps. Start here.',
+    description: 'What this world is, its folders with the pages in them, in the order people gave them, and its maps. Start here.',
     inputSchema: obj({}),
     run: async (s) => {
       const v = await s.view(), { world } = v.data;
       const out: string[] = [`# ${world.name}`, world.description ?? '', `${v.data.pages.length} pages. You can ${s.role === 'editor' ? 'read and change' : 'only read'} this world.`, ''];
       const walk = (id: string | null, d: number) => {
-        for (const f of v.foldersIn(id)) { out.push(`${'  '.repeat(d)}- ${f.icon ? `${f.icon} ` : ''}${f.name}/`); walk(f.id, d + 1); }
-        for (const p of v.pagesIn(id)) out.push(`${'  '.repeat(d)}- ${p.name}${p.span ? ` (${spanText(p.span)})` : ''}`);
+        for (const { kind, item } of v.children(id)) {
+          if (kind === 'folder') { out.push(`${'  '.repeat(d)}- ${item.icon ? `${item.icon} ` : ''}${item.name}/`); walk(item.id, d + 1); }
+          else out.push(`${'  '.repeat(d)}- ${item.name}${item.span ? ` (${spanText(item.span)})` : ''}`);
+        }
       };
       walk(null, 0);
       if (v.data.maps.length) out.push('', `Maps: ${v.data.maps.map((m) => m.name).join(', ')}`);
@@ -65,13 +67,13 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'list_pages', title: 'List pages', needs: 'viewer',
-    description: 'Find pages by part of their name, by folder (with everything under it), or by a front matter key and value. Does not search in the text.',
+    description: 'Find pages by part of their name, by folder (with everything under it), or by a front matter key and value. Does not search in the text. They come in the order of the tree.',
     inputSchema: obj({ name: str('Part of a page name.'), folder: FOLDER, key: str('A front matter key the page must have.'), value: str('The value that key must have.') }),
     run: async (s, a) => {
       const v = await s.view(), q = typeof a.name === 'string' ? nameKey(a.name) : '', ids = a.folder ? v.under(findFolder(v, String(a.folder)).id) : undefined;
-      const hits = v.data.pages.filter((p) => (!q || nameKey(p.name).includes(q)) && (!ids || (p.folderId !== null && ids.has(p.folderId)))
+      const hits = v.inOrder().filter((p) => (!q || nameKey(p.name).includes(q)) && (!ids || (p.folderId !== null && ids.has(p.folderId)))
         && (!a.key || (p.meta[String(a.key)] !== undefined && (a.value === undefined || nameKey(String(p.meta[String(a.key)])) === nameKey(String(a.value))))));
-      return hits.length ? json(hits.sort((x, y) => x.name.localeCompare(y.name)).map((p) => line(v, p))) : 'No pages match.';
+      return hits.length ? json(hits.map((p) => line(v, p))) : 'No pages match.';
     },
   },
   {
@@ -232,6 +234,23 @@ export const TOOLS: ToolDef[] = [
         ...(a.newParent !== undefined ? { parentId: await s.ensureFolder(String(a.newParent)) } : {}),
       });
       return json({ folder: (await s.view()).path(f.id).join('/'), icon: f.icon });
+    },
+  },
+  {
+    name: 'set_order', title: 'Set the order in a folder', needs: 'editor',
+    description: 'Set the order of the pages and folders directly inside one folder, for everyone. Name them from first to last; what you leave out comes after, by name. An empty list sorts by name again.',
+    inputSchema: obj({ folder: FOLDER, names: { type: 'array', items: { type: 'string' }, description: 'Names of pages and folders in this folder. End a folder with / when a page has the same name.' } }, ['names']),
+    run: async (s, a) => {
+      if (!Array.isArray(a.names)) throw new UserError('names must be a list.');
+      const v = await s.view(), id = a.folder ? findFolder(v, String(a.folder)).id : null, inside = v.children(id);
+      const ids = a.names.map((n) => {
+        const name = nameKey(String(n).replace(/\/$/, '')), is = (kind: string) => inside.find((c) => c.kind === kind && nameKey(c.item.name) === name);
+        const hit = String(n).endsWith('/') ? is('folder') : is('page') ?? is('folder');
+        if (!hit) throw new NotFound(`${String(n)} is not directly in this folder.`);
+        return hit.item.id;
+      });
+      await s.setOrder(id, ids);
+      return json((await s.view()).children(id).map((c) => c.kind === 'folder' ? `${c.item.name}/` : c.item.name));
     },
   },
   {

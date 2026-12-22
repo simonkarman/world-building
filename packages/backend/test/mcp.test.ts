@@ -55,6 +55,10 @@ test('writing and reading a small world', async () => {
   assert.equal((await tool(key, 'update_page', { page: 'Ann', content: 'x' })).error, true);
   await tool(key, 'set_folder', { folder: 'Places', icon: '🗺️' });
   assert.match((await tool(key, 'get_overview')).text, /- 🗺️ Places\/\n {2}- Cities\/\n {4}- Kimora City \(900 –\)/);
+  assert.deepEqual((await tool(key, 'set_order', { names: ['Places', 'events/'] })).json, ['Places/', 'Events/', 'People/']);
+  assert.match((await tool(key, 'get_overview')).text, /Places[^]*Events[^]*People/);
+  assert.deepEqual((await tool(key, 'list_pages')).json.map((p: { name: string }) => p.name), ['Kimora City', 'The Fall', 'Ann']);
+  assert.equal((await tool(key, 'set_order', { names: ['Ann'] })).error, true);
   const d = (await tool(key, 'delete_page', { page: 'Ann' })).json;
   assert.deepEqual((await tool(key, 'restore_deleted', { deletionId: d.id })).json.restored, ['Ann']);
 });

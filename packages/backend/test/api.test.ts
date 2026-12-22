@@ -38,6 +38,22 @@ test('a page through the web api', async () => {
   assert.equal((await admin('GET', '/nope')).status, 404);
 });
 
+test('the order in a folder is the same for everyone, and a restore brings it back', async () => {
+  const { admin, as } = backend();
+  const id = (await admin('POST', '/worlds', { name: 'A' })).body.id, w = `/worlds/${id}`;
+  const [a, b] = [(await admin('POST', `${w}/pages`, { name: 'A' })).body.id, (await admin('POST', `${w}/pages`, { name: 'B' })).body.id];
+  assert.deepEqual((await admin('PUT', `${w}/order`, { folderId: null, ids: [b, a, 'nope', b] })).body, [b, a]);
+  await admin('POST', '/people', { email: 'ann@example.com' });
+  await admin('PUT', '/people/ann%40example.com', { worlds: { [id]: 'viewer' } });
+  assert.deepEqual((await as('ann@example.com')('GET', w)).body.order, { top: [b, a] });
+  assert.equal((await as('ann@example.com')('PUT', `${w}/order`, { folderId: null, ids: [] })).status, 403);
+  const { name } = (await admin('POST', '/backups')).body;
+  await admin('PUT', `${w}/order`, { folderId: null, ids: [] });
+  assert.deepEqual((await admin('GET', w)).body.order, {});
+  await admin('POST', `${w}/restore`, { backup: name });
+  assert.deepEqual((await admin('GET', w)).body.order, { top: [b, a] });
+});
+
 test('restore: one world goes back, with its files; people, keys and other worlds stay', async () => {
   const { admin, backups } = backend();
   const a = (await admin('POST', '/worlds', { name: 'A' })).body, b = (await admin('POST', '/worlds', { name: 'B' })).body;

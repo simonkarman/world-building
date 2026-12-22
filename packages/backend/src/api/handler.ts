@@ -27,6 +27,7 @@ import type { Store } from '../store/store.ts';
  *   POST   /api/worlds/{w}/folders                      { name, parentId?, icon? }
  *   PATCH  /api/worlds/{w}/folders/{f}                  { name?, parentId?, icon? }
  *   DELETE /api/worlds/{w}/folders/{f}                  with everything in it
+ *   PUT    /api/worlds/{w}/order                        { folderId, ids } the order in a folder; no ids: by name
  *   GET    /api/worlds/{w}/deleted                      deletions from the last 48 hours
  *   POST   /api/worlds/{w}/deleted/{d}/restore
  *   GET    /api/worlds/{w}/images                       a link to each image, for an hour
@@ -128,6 +129,7 @@ export function createHandler(getDeps: () => Deps) {
         case 'POST /folders': return json(201, await svc.createFolder(body.name as string, (body.parentId as string | null) ?? null, body.icon as string | undefined));
         case 'PATCH /folders/:id': return json(200, await svc.updateFolder(id, body));
         case 'DELETE /folders/:id': return json(200, await svc.deleteFolder(id));
+        case 'PUT /order': return json(200, await svc.setOrder((body.folderId as string | null) ?? null, body.ids));
         case 'GET /deleted': return json(200, await svc.listDeleted());
         case 'POST /deleted/:id/restore': return json(200, await svc.restoreDeleted(id));
         case 'GET /images': return json(200, await svc.imageUrls());

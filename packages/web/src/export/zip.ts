@@ -18,6 +18,7 @@ export async function makeZip({ view, texts, images }: Exported): Promise<Blob> 
   files['world.json'] = strToU8(JSON.stringify({
     name: world.name, icon: world.icon, description: world.description, instructions: world.instructions,
     folders: folders.map((f) => ({ path: view.path(f.id).join('/'), icon: f.icon })),
+    order: view.inOrder().map((p) => p.name),
     maps: maps.map((m) => ({ name: m.name, image: view.data.images.find((i) => i.id === m.imageId)?.name, pins: m.pins.map((x) => ({ x: x.x, y: x.y, page: x.pageId && view.page(x.pageId)?.name, label: x.label })) })),
   }, null, 2));
   return new Promise((ok, fail) => zip(files, (e, data) => e ? fail(e) : ok(new Blob([data as Uint8Array<ArrayBuffer>], { type: 'application/zip' }))));

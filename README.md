@@ -15,6 +15,10 @@ Live at https://world-building.aws.karman.dev. Built like [tracker](https://gith
   `start` with an optional `end` is a period. They are whole numbers and can be negative. Pages with
   years are on the timeline. A value can hold a link too: `ruler: "[Page Name]"`.
 
+- Drag pages and folders in the sidebar into any order. Everyone sees that order, and so does AI.
+- A click opens a page in the tab you are in; while you are writing it opens a new one. `Ctrl/Cmd` click
+  or the middle button always opens a new tab.
+
 Keys: `Ctrl/Cmd K` go to a page, `E` edit, `Ctrl/Cmd Enter` done.
 
 ## Run it on your computer
@@ -100,7 +104,7 @@ server never mentions worlds: a client only knows the one its key opens. Keys ar
 | Role | Tools |
 |---|---|
 | Viewer | `get_overview`, `list_pages`, `get_page`, `get_linked_pages`, `get_timeline`, `find_loose_ends`, `get_page_history`, `list_images`, `get_image`, `get_maps` |
-| Editor | also `create_pages`, `edit_page`, `update_page`, `set_metadata`, `rename_page`, `move_page`, `restore_version`, `set_folder`, `delete_page`, `delete_folder`, `list_deleted`, `restore_deleted`, `add_image`, `create_map`, `set_pins` |
+| Editor | also `create_pages`, `edit_page`, `update_page`, `set_metadata`, `rename_page`, `move_page`, `restore_version`, `set_folder`, `set_order`, `delete_page`, `delete_folder`, `list_deleted`, `restore_deleted`, `add_image`, `create_map`, `set_pins` |
 
 `get_linked_pages` is the spider web: a page with everything up to three links away, nearest first.
 

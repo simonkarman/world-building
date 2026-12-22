@@ -5,8 +5,8 @@ import { IC } from './icons.ts';
 import { mountMap, mountMaps } from './maps.ts';
 import { flush, forgetPages, mountPage, type Mounted } from './page.ts';
 import { mountSettings, newWorld, settingsHooks } from './settings.ts';
-import { accountMenu, bindSidebar, goTo, paintSidebar, reveal, sidebarHooks } from './sidebar.ts';
-import { S, canEdit, closeTab, loadUrls, openTab, reload, restoreTabs, whenChanged, worldId } from './state.ts';
+import { accountMenu, bindSidebar, goTo, paintSidebar, reveal, setSidebar, sidebarHooks } from './sidebar.ts';
+import { S, canEdit, closeAllTabs, closeTab, loadUrls, openTab, reload, restoreTabs, whenChanged, worldId } from './state.ts';
 import { mountTimeline } from './timeline.ts';
 import { $, attempt, esc, local, menu } from './ui.ts';
 
@@ -27,6 +27,8 @@ export async function startApp(cfg: WebConfig) {
   await openWorld(first.id, true);
   addEventListener('popstate', () => void route());
   addEventListener('keydown', keys);
+  addEventListener('click', newTabClick);
+  addEventListener('auxclick', newTabClick);
   // An AI may be writing in the same world.
   const look = () => { if (!document.hidden) void reload().catch(() => undefined); };
   addEventListener('focus', look);
@@ -70,14 +72,14 @@ async function openWorld(id: string, first = false) {
 function shell() {
   $('#app').className = local.get('sidebar') === 'closed' && innerWidth > 760 ? 'noside' : '';
   $('#app').innerHTML = `<aside class="sidebar" id="sidebar" aria-label="World"></aside><div class="shade"></div>
-    <div class="work"><div class="tabbar"><button class="ib" id="sidebtn" title="Show or hide the sidebar" aria-label="Show or hide the sidebar">${IC.sidebar}</button><div class="tabs" role="tablist"></div></div><main id="main"></main></div>`;
+    <div class="work"><div class="tabbar"><button class="ib" id="sidebtn" title="Show or hide the sidebar" aria-label="Show or hide the sidebar">${IC.sidebar}</button><div class="tabs" role="tablist"></div><button class="ib" id="closeall" title="Close all tabs" aria-label="Close all tabs" hidden>${IC.closeAll}</button></div><main id="main"></main></div>`;
   bindSidebar($('#sidebar'));
   $('.shade').onclick = () => $('#app').classList.remove('side');
   $('#sidebtn').onclick = () => {
     if (innerWidth <= 760) { $('#app').classList.toggle('side'); return; }
-    const off = $('#app').classList.toggle('noside');
-    local.set('sidebar', off ? 'closed' : 'open');
+    setSidebar($('#sidebar'), $('#app').classList.contains('noside'));
   };
+  $('#closeall').onclick = () => void closeAll();
   const tabs = $('.tabs');
   tabs.onclick = (e) => {
     const t = (e.target as HTMLElement).closest<HTMLElement>('[data-tab]');
@@ -85,7 +87,27 @@ function shell() {
     if ((e.target as HTMLElement).closest('[data-close]')) void close(t.dataset.tab!);
     else openTab(t.dataset.tab!);
   };
+  tabs.oncontextmenu = (e) => {
+    const key = (e.target as HTMLElement).closest<HTMLElement>('[data-tab]')?.dataset.tab;
+    if (!key) return;
+    e.preventDefault();
+    menu({ x: e.clientX, y: e.clientY }, [
+      { label: 'Close', run: () => void close(key) },
+      ...(S.tabs.length > 1 ? [{ label: 'Close others', run: () => void closeAll(key) }] : []),
+      { label: 'Close all', run: () => void closeAll() },
+    ]);
+  };
   tabs.onauxclick = (e) => { const t = (e.target as HTMLElement).closest<HTMLElement>('[data-tab]'); if (t && e.button === 1) void close(t.dataset.tab!); };
+}
+const closeAll = async (except?: string) => { if (await flush()) closeAllTabs(except); };
+/** Ctrl, Cmd or the middle button on a link inside the app: a new tab here, not in the browser. */
+function newTabClick(e: MouseEvent) {
+  const a = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[href^="#/"]');
+  if (!a || !(e.button === 1 || (e.button === 0 && (e.ctrlKey || e.metaKey)))) return;
+  const [, w, ...rest] = a.getAttribute('href')!.split('/');
+  if (w !== worldId()) return;
+  e.preventDefault();
+  openTab(rest.join('/'), false, true);
 }
 const close = async (key: string) => { if (key !== S.active || await flush()) closeTab(key); };
 
@@ -110,6 +132,7 @@ function paint() {
   if (active && active !== shown && active.startsWith('page/')) reveal(active.slice(5));
   paintSidebar($('#sidebar'));
   $('.tabs').innerHTML = S.tabs.map((k) => `<div class="tab" data-tab="${esc(k)}" role="tab" tabindex="0" aria-selected="${k === active}"><span>${esc(title(k))}</span><button data-close aria-label="Close ${esc(title(k))}">${IC.x}</button></div>`).join('');
+  $('#closeall').hidden = S.tabs.length < 2;
   if (active !== shown) { $('.tabs [aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); $('#sidebar [aria-current]')?.scrollIntoView({ block: 'nearest' }); }
   shown = active;
   document.title = active ? `${title(active)} · ${S.view.data.world.name}` : S.view.data.world.name;

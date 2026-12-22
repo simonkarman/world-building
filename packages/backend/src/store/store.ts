@@ -3,6 +3,7 @@
  *
  *   pk = WORLDS         sk = WORLD#<id>                    the worlds
  *   pk = WORLD#<id>     sk = FOLDER#<id> | PAGE#<id> | IMAGE#<id> | MAP#<id>
+ *                          | ORDER#<folder id or top>      the order of what is in a folder
  *                          | NAME#<name key>               makes page names unique
  *                          | VERSION#<page id>#<file>      page history
  *                          | DELETED#<id> | DELETED#<id>#PAGE#<id> | DELETED#<id>#FOLDER#<id>   (expire after 48 hours)

@@ -56,9 +56,16 @@ export function restoreTabs() {
   try { S.tabs = (JSON.parse(local.get(tabsKey()) ?? '[]') as string[]).filter(exists); } catch { S.tabs = []; }
   S.active = S.tabs.at(-1);
 }
-export function openTab(key: string, edit = false) {
+/**
+ * Shows something. It takes the place of the tab you are in, like following a link, unless you are
+ * writing there or ask for a new tab. What is open already just comes forward.
+ */
+export function openTab(key: string, edit = false, newTab = false) {
   if (!exists(key)) { toast('That page does not exist any more.'); return; }
-  if (!S.tabs.includes(key)) S.tabs.splice(S.active ? S.tabs.indexOf(S.active) + 1 : S.tabs.length, 0, key);
+  if (!S.tabs.includes(key)) {
+    const at = S.active ? S.tabs.indexOf(S.active) : -1, writing = !!S.active?.startsWith('page/') && S.editing.has(S.active.slice(5));
+    if (at >= 0 && !writing && !newTab) S.tabs[at] = key; else S.tabs.splice(at < 0 ? S.tabs.length : at + 1, 0, key);
+  }
   S.active = key;
   if (edit && canEdit()) S.editing.add(key.split('/')[1]);
   local.set(tabsKey(), JSON.stringify(S.tabs));
@@ -72,6 +79,14 @@ export function closeTab(key: string) {
   S.editing.delete(key.split('/')[1]);
   local.set(tabsKey(), JSON.stringify(S.tabs));
   if (S.active === key) S.active = S.tabs[Math.min(i, S.tabs.length - 1)];
+  history.replaceState(null, '', `#/${worldId()}${S.active ? `/${S.active}` : ''}`);
+  changed();
+}
+export function closeAllTabs(except?: string) {
+  S.tabs = S.tabs.filter((t) => t === except);
+  S.editing.clear();
+  S.active = S.tabs[0];
+  local.set(tabsKey(), JSON.stringify(S.tabs));
   history.replaceState(null, '', `#/${worldId()}${S.active ? `/${S.active}` : ''}`);
   changed();
 }

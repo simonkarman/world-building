@@ -94,11 +94,20 @@ export async function makePdf({ view, texts, images }: Exported): Promise<Blob> 
   };
   const content: Content[] = [];
   const walk = (id: string | null, depth: number) => {
-    for (const p of view.pagesIn(id)) content.push(...page(p, depth));
-    for (const f of view.foldersIn(id)) {
+    let afterFolder = false;
+    for (const c of view.children(id)) {
+      if (c.kind === 'page') {
+        const [title, ...rest] = page(c.item, depth);
+        // At the top, a page after a folder starts on a new sheet, so it doesn't look like part of it.
+        content.push(afterFolder && !depth ? { ...(title as ContentText), pageBreak: 'before' } : title, ...rest);
+        afterFolder = false;
+        continue;
+      }
+      const f = c.item;
       if (![...view.under(f.id)].some((x) => view.pagesIn(x).length)) continue;
       content.push({ text: plain(f.name), tocItem: true, tocStyle: { bold: true }, tocMargin: [depth * 14, depth ? 5 : 12, 0, 1], fontSize: depth ? 20 : 28, color: ACCENT, headlineLevel: 1, margin: [0, depth ? 26 : 0, 0, 4], ...(depth || !content.length ? {} : { pageBreak: 'before' as const }) });
       walk(f.id, depth + 1);
+      afterFolder = true;
     }
   };
   walk(null, 0);

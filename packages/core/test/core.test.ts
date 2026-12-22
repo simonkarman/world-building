@@ -57,7 +57,7 @@ const page = (id: string, links: string[] = [], extra: Partial<Page> = {}): Page
 
 test('view: links both ways, the web around a page, and loose ends', () => {
   const v = new WorldView({
-    world: { id: 'w', name: 'W', createdAt: '' }, images: [], maps: [],
+    world: { id: 'w', name: 'W', createdAt: '' }, images: [], maps: [], order: {},
     folders: [{ id: 'f1', name: 'Places', parentId: null }, { id: 'f2', name: 'Cities', parentId: 'f1' }],
     pages: [page('a', ['b', 'Nowhere']), page('b', ['c']), page('c', [], { span: { start: 5 } }), page('d', ['a'], { span: { start: 5, end: 5 } }), page('e')],
   });
@@ -68,5 +68,8 @@ test('view: links both ways, the web around a page, and loose ends', () => {
   assert.equal(v.folderByPath('places / CITIES')?.id, 'f2');
   assert.deepEqual(v.path('f2'), ['Places', 'Cities']);
   assert.deepEqual([...v.under('f1')], ['f1', 'f2']);
+  assert.deepEqual(v.inOrder().map((p) => p.id), ['a', 'b', 'c', 'd', 'e']);
+  const sorted = new WorldView({ ...v.data, order: { top: ['d', 'gone', 'a', 'f1'] } });
+  assert.deepEqual(sorted.children(null).map((c) => c.item.id), ['d', 'a', 'f1', 'b', 'c', 'e']);
   assert.deepEqual(v.dated().map((p) => p.id), ['c', 'd']);
 });

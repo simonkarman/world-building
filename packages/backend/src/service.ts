@@ -1,5 +1,5 @@
 import {
-  Forbidden, IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_PAGE_BYTES, NotFound, RESTORE_HOURS, UserError, VersionConflict, WorldView, checkName, imagesIn, joinPage,
+  Forbidden, IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_PAGE_BYTES, NotFound, RESTORE_HOURS, TOP, UserError, VersionConflict, WorldView, checkName, imagesIn, joinPage,
   linksIn, nameKey, renameLinks, spanOf, splitPage, yearProblem,
   type Deletion, type Folder, type Image, type Meta, type Page, type PageVersion, type Pin, type Role, type World, type WorldData, type WorldMap,
 } from '@world-building/core';
@@ -29,10 +29,10 @@ export class WorldService {
 
   async load(): Promise<WorldData> {
     const list = async <T>(prefix: string) => (await this.store.query(this.pk, prefix)).map((r) => r.data as T);
-    const [world, folders, pages, images, maps] = await Promise.all([
-      this.world(), list<Folder>('FOLDER#'), list<Page>('PAGE#'), list<Image>('IMAGE#'), list<WorldMap>('MAP#'),
+    const [world, folders, pages, images, maps, order] = await Promise.all([
+      this.world(), list<Folder>('FOLDER#'), list<Page>('PAGE#'), list<Image>('IMAGE#'), list<WorldMap>('MAP#'), this.store.query(this.pk, 'ORDER#'),
     ]);
-    return { world, folders, pages, images, maps };
+    return { world, folders, pages, images, maps, order: Object.fromEntries(order.map((r) => [r.sk.slice('ORDER#'.length), r.data as string[]])) };
   }
   async view() { return new WorldView(await this.load()); }
 
@@ -256,6 +256,18 @@ export class WorldService {
     await this.clearName(view, next.name, next.parentId, id);
     await this.store.write([{ put: this.row(`FOLDER#${id}`, next) }]);
     return next;
+  }
+
+  /** Sets the order of what is in a folder, for everyone. An empty list goes back to sorting by name. */
+  async setOrder(folderId: string | null, ids: unknown): Promise<string[]> {
+    this.mustEdit();
+    if (!Array.isArray(ids) || ids.length > 5000) throw new UserError('The order must be a list of ids.');
+    const view = await this.view();
+    if (folderId && !view.folder(folderId)) throw new NotFound('That folder does not exist any more.');
+    const inside = new Set(view.children(folderId).map((c) => c.item.id)), order = [...new Set(ids.map(String))].filter((id) => inside.has(id));
+    const sk = `ORDER#${folderId ?? TOP}`;
+    await this.store.write([order.length ? { put: this.row(sk, order) } : { delete: { pk: this.pk, sk } }]);
+    return order;
   }
 
   /* ---------- deleting ---------- */

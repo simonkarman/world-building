@@ -1,4 +1,4 @@
-import { joinPage, spanOf, spanText, splitPage, yearProblem, type Meta, type Page } from '@world-building/core';
+import { joinPage, spanOf, splitPage, yearProblem, type Meta, type Page } from '@world-building/core';
 import { ApiError } from './api.ts';
 import { markdownEditor, type MarkdownEditor } from './editor.ts';
 import { IC } from './icons.ts';
@@ -19,6 +19,9 @@ export const unsaved = () => writing?.dirty() ?? false;
 addEventListener('pagehide', () => void writing?.flush(true));
 addEventListener('beforeunload', (e) => { if (unsaved()) e.preventDefault(); });
 export const forgetPages = () => cache.clear();
+
+const valueText = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x !== 'object') ? v.join(', ') : v && typeof v === 'object' ? JSON.stringify(v) : String(v ?? '');
+const valueHtml = (v: string) => toHtml(v, S.view, S.urls, canEdit()).replace(/^<p>|<\/p>\n?$/g, '');
 
 export interface Mounted { dispose(): void; refresh(): void }
 
@@ -99,10 +102,10 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
     doc.innerHTML = `
       <div class="ptop"><span class="crumb">${esc(S.view.path(p.folderId).join(' / '))}</span><span class="pstat" role="status">${esc(edit ? status : '')}</span><span class="pbtns"></span></div>
       ${edit ? `<input class="ptitle" value="${esc(p.name)}" aria-label="Page name" autocomplete="off">` : `<h1 class="ptitle">${esc(p.name)}</h1>`}
-      <p class="pyears"></p>
+      <dl class="facts" title="Properties"></dl>
       ${edit ? '<div class="ed"></div>' : `<div class="md">${parts.body.trim() ? toHtml(parts.body, S.view, S.urls, canEdit()) : `<p class="wait">Nothing written here yet.</p>`}</div>`}`;
     buttons();
-    years();
+    facts();
     if (edit) {
       editor = markdownEditor($('.ed', doc), parts.body, touch, () => void done());
       writing = mine;
@@ -132,7 +135,12 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
       <button class="ib" data-do="props" title="Properties" aria-label="Properties" aria-pressed="${panel === 'props'}">${IC.props}</button>
       <button class="ib" data-do="more" title="More" aria-label="More">${IC.dots}</button>`;
   };
-  const years = () => { const s = spanOf(meta); $('.pyears', doc).textContent = s ? spanText(s) : ''; };
+  /** All properties in a quiet line under the title. The years are said in words. */
+  const facts = () => {
+    const s = spanOf(meta), rows: [string, string][] = Object.entries(meta).filter(([k]) => !(s && ['year', 'start', 'end'].includes(k))).map(([k, v]) => [k, valueText(v)]);
+    if (s) rows.unshift(s.end === undefined ? ['since year', `${s.start}`] : s.end === s.start ? ['year', `${s.start}`] : ['years', `${s.start} to ${s.end}`]);
+    $('.facts', doc).innerHTML = rows.filter(([, v]) => v).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${valueHtml(v)}</dd></div>`).join('');
+  };
 
   /* ---------- the panel beside it ---------- */
   const showPanel = () => {
@@ -157,11 +165,11 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
 
   /** Front matter as a list of names and values. */
   const props = (head: string) => {
-    const show = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x !== 'object') ? v.join(', ') : v && typeof v === 'object' ? JSON.stringify(v) : String(v ?? '');
+    const show = valueText;
     const lists = new Set(Object.keys(meta).filter((k) => Array.isArray(meta[k]))), objects = new Set(Object.keys(meta).filter((k) => meta[k] && typeof meta[k] === 'object' && show(meta[k]).startsWith('{')));
     if (!editing()) {
       const rows = Object.entries(meta);
-      side.innerHTML = `${head}${rows.length ? `<dl class="props">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${toHtml(show(v), S.view, S.urls, canEdit()).replace(/^<p>|<\/p>\n?$/g, '')}</dd>`).join('')}</dl>` : '<p class="none">No properties. They can hold years, and anything else you like.</p>'}
+      side.innerHTML = `${head}${rows.length ? `<dl class="props">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${valueHtml(show(v))}</dd>`).join('')}</dl>` : '<p class="none">No properties. They can hold years, and anything else you like.</p>'}
         ${canEdit() ? '<button class="btn small" data-do="editprops">Edit properties</button>' : ''}`;
       return;
     }
@@ -191,7 +199,7 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
       warn.textContent = problem ?? '';
       $('.yearadd', side).hidden = has;
       $('.yearhint', side).hidden = !has;
-      years();
+      facts();
       touch();
     };
     rows.oninput = read;
@@ -220,6 +228,11 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
     }, true);
   });
 
+  /** A link to a page that isn't there: only make it after a yes. */
+  const createMissing = (name: string) => {
+    const at = S.view.path(page().folderId).join(' / ');
+    confirm(`Create ${name}?`, `This page doesn't exist yet. It will be made ${at ? `in ${at}` : 'at the top, outside any folder'}.`, 'Create page', () => newPage(page().folderId, name), false);
+  };
   const act = (what: string, el: HTMLElement) => {
     const toggle = (p: Panel) => { panel = panel === p ? undefined : p; side.onclick = null; showPanel(); buttons(); };
     switch (what) {
@@ -240,9 +253,9 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
   root.onclick = (e) => {
     const el = (e.target as HTMLElement).closest<HTMLElement>('[data-do],[data-create],[data-version]');
     if (el?.dataset.do) act(el.dataset.do, el);
-    else if (el?.dataset.create) void newPage(page().folderId, el.dataset.create);
+    else if (el?.dataset.create) createMissing(el.dataset.create);
     else if (el?.dataset.version) showVersion(el.dataset.version);
-    else if ((e.target as HTMLElement).matches('.pyears')) act('props', el!);
+    else if ((e.target as HTMLElement).closest('.facts') && !(e.target as HTMLElement).closest('a') && panel !== 'props') act('props', root);
     else if ((e.target as HTMLElement).matches('.md img')) dialog((e.target as HTMLImageElement).alt || 'Image', `<img class="big" src="${esc((e.target as HTMLImageElement).src)}" alt="">`, () => undefined, true);
   };
   root.onkeydown = (e) => { if (e.key === 'Enter' && (e.target as HTMLElement).matches('span[data-create]')) (e.target as HTMLElement).click(); };

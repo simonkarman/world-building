@@ -62,6 +62,7 @@ export class Api {
       createFolder: (f: { name: string; parentId?: string | null }) => call<Folder>('POST', '/folders', f),
       updateFolder: (f: string, patch: { name?: string; parentId?: string | null; icon?: string }) => call<Folder>('PATCH', `/folders/${f}`, patch),
       deleteFolder: (f: string) => call<Deletion>('DELETE', `/folders/${f}`),
+      setOrder: (folderId: string | null, ids: string[]) => call<string[]>('PUT', '/order', { folderId, ids }),
       deleted: () => call<Deletion[]>('GET', '/deleted'),
       restoreDeleted: (d: string) => call<{ restored: string[] }>('POST', `/deleted/${d}/restore`),
       imageUrls: () => call<Record<string, string>>('GET', '/images'),

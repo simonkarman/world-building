@@ -59,7 +59,12 @@ export interface Pin { id: string; x: number; y: number; pageId?: string; label?
 export interface WorldMap { id: string; name: string; imageId: string; pins: Pin[]; version: number }
 
 /** Everything about a world except the text of its pages. */
-export interface WorldData { world: World; folders: Folder[]; pages: Page[]; images: Image[]; maps: WorldMap[] }
+export interface WorldData {
+  world: World; folders: Folder[]; pages: Page[]; images: Image[]; maps: WorldMap[];
+  /** The order people gave a folder: ids of the pages and folders in it, by folder id (TOP for the top). */
+  order: Record<string, string[]>;
+}
+export const TOP = 'top';
 
 export interface McpKey {
   id: string;
