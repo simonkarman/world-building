@@ -118,7 +118,9 @@ export function markdownEditor(parent: HTMLElement, text: string, onEdit: () => 
     addNote: (lens) => {
       if (!isLensId(lens)) return;
       const doc = view.state.doc.toString(), gap = !doc ? '' : doc.endsWith('\n\n') ? '' : doc.endsWith('\n') ? '\n' : '\n\n', add = `${gap}:::${lens}\n\n:::\n`;
+      quiet = true; // an empty note is nothing to save yet
       view.dispatch({ changes: { from: doc.length, insert: add }, selection: { anchor: doc.length + gap.length + 4 + lens.length }, scrollIntoView: true });
+      quiet = false;
       view.focus();
     },
     focus: () => view.focus(),

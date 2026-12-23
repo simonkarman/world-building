@@ -37,6 +37,9 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
   const folded = new Set<string>();
   /** Set while this page has changes that are not saved. */
   let dirty = false, saving: Promise<boolean> | undefined;
+  /** The page as it was when the editor opened. Coming back to it is no change, however its front matter was written. */
+  let opened = { content: '', body: '', meta: '' };
+  const open = (content: string, m: Meta) => { opened = { content, body: editor!.text(), meta: JSON.stringify(m) }; };
   const editing = () => S.editing.has(id) && canEdit();
 
   if (phone.matches) panel = undefined;
@@ -60,8 +63,9 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
     if (!dirty || !editor) return true;
     const problem = yearProblem(meta);
     if (problem) { setStatus('Not saved: check the years'); return false; }
-    const content = joinPage(meta, editor.text());
+    const text = editor.text(), content = text === opened.body && JSON.stringify(meta) === opened.meta ? opened.content : joinPage(meta, text);
     dirty = false;
+    if (content === cache.get(id)?.content) { setStatus(''); return true; }
     setStatus('Saving…');
     saving = (async () => {
       try {
@@ -119,6 +123,7 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
     if (!edit) text();
     if (edit) {
       editor = markdownEditor($('.ed', doc), parts.body, touch, () => void done());
+      open(content, meta);
       doc.classList.remove('wide');
       writing = mine;
       const title = $<HTMLInputElement>('.ptitle', doc);
@@ -131,7 +136,7 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
         if (r.updated.length) toast(`Renamed. ${plural(r.updated.length, 'page')} that ${r.updated.length === 1 ? 'links' : 'link'} here updated.`);
         // Its own text can hold a link to itself; keep what is being written unless that changed.
         const fresh = await attempt(() => S.world.page(id));
-        if (fresh) { const own = splitPage(fresh.content).body; cache.set(id, { version: fresh.page.version, content: fresh.content }); if (!dirty && editor && own !== editor.text()) editor.set(own); }
+        if (fresh) { const own = splitPage(fresh.content).body; cache.set(id, { version: fresh.page.version, content: fresh.content }); if (!dirty && editor && own !== editor.text()) { editor.set(own); open(fresh.content, meta); } }
       };
       title.onchange = () => void rename();
       title.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); title.blur(); editor?.focus(); } };

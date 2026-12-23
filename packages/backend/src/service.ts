@@ -100,6 +100,10 @@ export class WorldService {
     const now = this.now(), at = now.toISOString(), file = newFileId(now);
     const last = (await this.store.get(this.pk, `VERSION#${id}#${cur.file}`))?.data as PageVersion | undefined;
     const merge = !!last && !note && !last.note && last.by === this.author && now.getTime() - Date.parse(last.startedAt) < MERGE_MS;
+    if (merge) {
+      const back = await this.undone(cur, last, content, facts);
+      if (back) return back;
+    }
     const page: Page = { ...cur, span: undefined, ...facts, file, version: cur.version + 1, updatedAt: at, updatedBy: this.author };
     const entry: PageVersion = { id: file, pageId: id, name: cur.name, startedAt: merge ? last.startedAt : at, at, by: this.author, size: Buffer.byteLength(content), note };
     const key = pageKey(this.worldId, id, file);
@@ -116,6 +120,21 @@ export class WorldService {
       throw e;
     }
     if (merge) await this.dropMerged(pageKey(this.worldId, id, last.id), last.at);
+    return page;
+  }
+
+  /** When a save brings back the text from before the last one, it takes that one out of the history instead. */
+  private async undone(cur: Page, last: PageVersion, content: string, facts: ReturnType<WorldService['facts']>): Promise<Page | undefined> {
+    const all = await this.history(cur.id), before = all[all.findIndex((v) => v.id === last.id) + 1];
+    if (!before || before.size !== Buffer.byteLength(content) || content !== await this.content({ id: cur.id, file: before.id })) return undefined;
+    const page: Page = { ...cur, span: undefined, ...facts, file: before.id, version: cur.version + 1, updatedAt: before.at, updatedBy: before.by };
+    try {
+      await this.store.write([{ put: this.row(`PAGE#${cur.id}`, page, { version: page.version }), ifVersion: cur.version }, { delete: { pk: this.pk, sk: `VERSION#${cur.id}#${last.id}` } }]);
+    } catch (e) {
+      if (e instanceof ConditionFailed) throw new VersionConflict(cur.name);
+      throw e;
+    }
+    await this.dropMerged(pageKey(this.worldId, cur.id, last.id), last.at);
     return page;
   }
 

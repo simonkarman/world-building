@@ -132,3 +132,17 @@ test('images: names are tidy and unique, and the data must match its type', asyn
   await files.put(up.uploadUrl.replace('/files/', ''), png, 'image/png');
   assert.equal((await s.finishImage(up.id, 'later', 'image/png')).size, png.length);
 });
+
+test('history: typing something and taking it out again leaves nothing behind', async () => {
+  const { s, clock, files } = await world();
+  const p = await s.createPage({ name: 'Ann', content: 'year one' });
+  clock.t += minutes(10);
+  const a = await s.savePage(p.id, 'year one, x', p.version);
+  clock.t += 2000;
+  const b = await s.savePage(p.id, 'year one', a.version);
+  assert.equal(b.version, a.version + 1);
+  assert.equal(b.updatedAt, p.updatedAt);
+  assert.deepEqual((await s.history(p.id)).map((v) => v.id), [p.file]);
+  assert.equal(files.files.size, 1);
+  assert.equal(await s.content(b), 'year one');
+});
