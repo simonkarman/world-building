@@ -7,29 +7,62 @@ import { S, canEdit, change, openTab } from './state.ts';
 import { $, attempt, confirm, dialog, esc, plural, toast, when } from './ui.ts';
 
 type Section = 'world' | 'lenses' | 'mcp' | 'export' | 'deleted' | 'people' | 'backups';
-let section: Section | undefined;
+/** Where to go in the settings: a selector. Kept, so coming back shows the same part. */
+let goal: string | undefined;
 /** Set by the app: reads the list of worlds again, and goes to one. */
 export const settingsHooks = { worlds: async (_go?: string) => undefined as void };
 
-let showSection: ((s: Section) => void) | undefined;
-
+/** All settings on one page. The names beside it (or above it, when narrow) go to a part and show where you are. */
 export function mountSettings(root: HTMLElement): Mounted {
-  const all: [Section, string, boolean][] = [
-    ['world', 'World', S.me.admin], ['lenses', 'Lenses', S.me.admin], ['mcp', 'MCP', S.me.admin], ['export', 'Export', true], ['deleted', 'Deleted', canEdit()], ['people', 'People', S.me.admin], ['backups', 'Backups', S.me.admin],
+  const all: [Section, string, boolean, (el: HTMLElement) => void][] = [
+    ['world', 'World', S.me.admin, worldSection], ['lenses', 'Lenses', S.me.admin, lensSection], ['mcp', 'MCP', S.me.admin, mcpSection], ['export', 'Export', true, exportSection],
+    ['deleted', 'Deleted', canEdit(), deletedSection], ['people', 'People', S.me.admin, peopleSection], ['backups', 'Backups', S.me.admin, backupSection],
   ];
   const mine = all.filter(([, , ok]) => ok);
-  if (!section || !mine.some(([s]) => s === section)) section = mine[0][0];
-  root.innerHTML = `<div class="sheet"><header class="shtop"><h1>Settings</h1></header><nav class="subnav" aria-label="Settings">${mine.map(([s, n]) => `<button data-s="${s}">${n}</button>`).join('')}</nav><section></section></div>`;
-  const body = $('section', root);
-  const show = () => {
-    for (const b of root.querySelectorAll<HTMLElement>('[data-s]')) b.setAttribute('aria-current', String(b.dataset.s === section));
-    body.onclick = body.onsubmit = body.onchange = null;
-    ({ world: worldSection, lenses: lensSection, mcp: mcpSection, export: exportSection, deleted: deletedSection, people: peopleSection, backups: backupSection })[section!](body);
+  root.innerHTML = `<div class="sheet settings"><div class="sgrid"><h1>Settings</h1><nav class="subnav" aria-label="Settings">${mine.map(([s, n]) => `<button data-s="${s}">${n}</button>`).join('')}</nav>
+    <div class="secs">${mine.map(([s, n]) => `<section data-sec="${s}"><h2>${n}</h2><div class="sbody"></div></section>`).join('')}</div></div></div>`;
+  const sheet = $('.sheet', root), nav = $('.subnav', root), secs = [...root.querySelectorAll<HTMLElement>('[data-sec]')];
+  const bodyOf = (s: Section) => root.querySelector<HTMLElement>(`[data-sec=${s}] .sbody`);
+  for (const [s, , , fill] of mine) fill(bodyOf(s)!);
+  /** Follows the goal while parts above it still load, until you scroll yourself. */
+  let hold = !!goal;
+  const beside = () => getComputedStyle(nav).flexDirection === 'column';
+  const mark = (s: string) => {
+    for (const b of nav.querySelectorAll<HTMLElement>('[data-s]')) {
+      const on = b.dataset.s === s;
+      if (on && b.getAttribute('aria-current') !== 'true') nav.scrollTo({ left: b.offsetLeft - nav.clientWidth / 2 + b.clientWidth / 2 });
+      b.setAttribute('aria-current', String(on));
+    }
   };
-  $('.subnav', root).onclick = (e) => { const s = (e.target as HTMLElement).dataset.s as Section | undefined; if (s) { section = s; show(); } };
-  show();
-  showSection = (s) => { section = s; show(); };
-  return { dispose: () => { showSection = undefined; }, refresh: () => undefined };
+  const go = () => {
+    const el = goal ? root.querySelector<HTMLElement>(goal) : null;
+    if (!el) return;
+    // A part starts with a line and space, which go out of sight; the first one shows the title too.
+    const over = (beside() ? 0 : nav.offsetHeight) + (el.matches('section') ? -2 : 20);
+    if (el === secs[0]) sheet.scrollTop = 0; else sheet.scrollTop += el.getBoundingClientRect().top - sheet.getBoundingClientRect().top - over;
+    mark(el.closest<HTMLElement>('[data-sec]')!.dataset.sec!);
+  };
+  const spy = () => {
+    if (hold) return;
+    const top = sheet.getBoundingClientRect().top + 120, end = sheet.scrollTop + sheet.clientHeight >= sheet.scrollHeight - 2;
+    const at = (end && sheet.scrollTop > 0 ? secs.at(-1) : secs.filter((x) => x.getBoundingClientRect().top <= top).at(-1)) ?? secs[0];
+    goal = `[data-sec=${at.dataset.sec}]`;
+    mark(at.dataset.sec!);
+  };
+  nav.onclick = (e) => { const s = (e.target as HTMLElement).dataset.s; if (s) { goal = `[data-sec=${s}]`; hold = true; go(); } };
+  sheet.onscroll = spy;
+  const free = (e: Event) => { if (!nav.contains(e.target as Node)) hold = false; };
+  for (const e of ['wheel', 'touchmove', 'pointerdown', 'keydown']) sheet.addEventListener(e, free, { passive: true });
+  const size = new ResizeObserver(() => { if (hold) go(); else spy(); });
+  size.observe($('.secs', root));
+  if (hold) go(); else spy();
+  // What was deleted changes with the pages.
+  const pages = () => [...S.view.data.pages, ...S.view.data.folders].map((x) => x.id).sort().join();
+  let had = pages();
+  return {
+    dispose: () => size.disconnect(),
+    refresh: () => { const now = pages(), el = bodyOf('deleted'); if (now !== had && el) deletedSection(el); had = now; },
+  };
 }
 
 const worldFields = (w: { name?: string; icon?: string; description?: string; instructions?: string }) => `
@@ -39,7 +72,7 @@ const worldFields = (w: { name?: string; icon?: string; description?: string; in
 
 function worldSection(el: HTMLElement) {
   el.innerHTML = `<form>${worldFields(S.view.data.world)}<div class="foot"><button class="btn primary">Save</button></div></form>
-    <h2>Another world</h2><p>A world has its own pages, timeline, people and MCP keys.</p><button class="btn" data-new>New world</button>`;
+    <h3>Another world</h3><p>A world has its own pages, timeline, people and MCP keys.</p><button class="btn" data-new>New world</button>`;
   el.onsubmit = (e) => { e.preventDefault(); void change(() => S.world.update(Object.fromEntries(new FormData(e.target as HTMLFormElement)) as never), 'Saved.').then(() => settingsHooks.worlds()); };
   $('[data-new]', el).onclick = newWorld;
 }
@@ -59,10 +92,9 @@ const saveLenses = (lenses: Lens[]) => change(() => S.world.update({ lenses }));
 /** Makes a lens that a page uses but the world doesn't have, and goes to its settings. */
 export async function setUpLens(id: string) {
   if (!(await saveLenses([...worldLenses(), { id, colour: nextColour(), sidebar: true }]))) return;
-  section = 'lenses';
+  goal = `.lset li:has([data-of="${id}"])`;
   openTab('settings');
-  showSection?.('lenses');
-  document.querySelector<HTMLInputElement>(`[data-of="${id}"]`)?.focus();
+  document.querySelector<HTMLInputElement>(`[data-of="${id}"]`)?.focus({ preventScroll: true });
 }
 function lensSection(el: HTMLElement) {
   const paint = () => {
@@ -75,7 +107,7 @@ function lensSection(el: HTMLElement) {
         <label>How an AI should treat it<textarea class="in" rows="2" data-note="${i}" data-of="${esc(l.id)}" placeholder="For example: my exact words, copy them and never reword them.">${esc(l.note)}</textarea></label></li>`).join('')}</ul>`
         : `<p class="none">No lenses yet.</p><button class="btn" data-start>Start with mechanics and art</button>`}
       <form class="line"><input class="in" name="id" placeholder="Name, such as mechanics" aria-label="Name of a new lens" autocomplete="off" required><button class="btn${mine.length ? '' : ' primary'}">Add lens</button></form>
-      ${other.length ? `<h2>Used on pages, not set up</h2><ul class="rows">${other.map((id) => `<li><span class="grow"><b>${esc(lensName(id))}</b><small>${esc(pages.filter((p) => p.lenses?.includes(id)).map((p) => p.name).join(', '))}</small></span><button class="btn small" data-setup="${esc(id)}">Set up</button></li>`).join('')}</ul>` : ''}`;
+      ${other.length ? `<h3>Used on pages, not set up</h3><ul class="rows">${other.map((id) => `<li><span class="grow"><b>${esc(lensName(id))}</b><small>${esc(pages.filter((p) => p.lenses?.includes(id)).map((p) => p.name).join(', '))}</small></span><button class="btn small" data-setup="${esc(id)}">Set up</button></li>`).join('')}</ul>` : ''}`;
   };
   /** The lenses with the notes as they are typed now, so a click right after typing never loses them. */
   const typed = (): Lens[] => worldLenses().map((l) => ({ ...l, note: el.querySelector<HTMLTextAreaElement>(`[data-of="${l.id}"]`)?.value ?? l.note }));
@@ -108,7 +140,7 @@ function mcpSection(el: HTMLElement) {
     el.innerHTML = `<p>With a key, an AI can use <b>${esc(S.view.data.world.name)}</b> through MCP. A key never reaches another world.</p>
       <form class="line"><input class="in" name="name" placeholder="Name, such as Claude" aria-label="Name" required><select class="in" name="role" aria-label="Role"><option value="editor">Editor: read and change</option><option value="viewer">Viewer: only read</option></select><button class="btn primary">Create key</button></form>
       ${keys.length ? `<ul class="rows">${keys.map((k) => `<li><span class="grow"><b>${esc(k.name)}</b><small>${roleName[k.role]} · ends in ${esc(k.keyHint)} · ${k.lastSeen ? `used ${esc(when(k.lastSeen))}` : 'not used yet'}</small></span><button class="btn small" data-revoke="${esc(k.id)}">Revoke</button></li>`).join('')}</ul>` : '<p class="none">No keys yet.</p>'}
-      <h2>Address</h2><p class="copyline"><code>${esc(mcpUrl())}</code><button class="ib" data-copy="${esc(mcpUrl())}" aria-label="Copy address">${IC.copy}</button></p>`;
+      <h3>Address</h3><p class="copyline"><code>${esc(mcpUrl())}</code><button class="ib" data-copy="${esc(mcpUrl())}" aria-label="Copy address">${IC.copy}</button></p>`;
   };
   const load = async () => { const k = await attempt(() => S.world.keys()); if (k) paint(k); };
   el.innerHTML = '<p class="wait">Loading…</p>';
@@ -128,10 +160,10 @@ const copy = (text: string) => void navigator.clipboard.writeText(text).then(() 
 function showKey(key: string) {
   const name = S.view.data.world.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'world';
   const block = (title: string, code: string) => `<h3>${title}</h3><div class="snip"><pre>${esc(code)}</pre><button class="ib" data-copy="${esc(code)}" aria-label="Copy">${IC.copy}</button></div>`;
-  dialog('Your new key', `<p>Copy it now. It is not shown again.</p>${block('Key', key)}
+  dialog('Your new key', `<p>Copy the key now. It is not shown again.</p>${block('Address', mcpUrl())}${block('Key', key)}
     ${block('Claude Code', `claude mcp add --transport http ${name} ${mcpUrl()} --header "Authorization: Bearer ${key}"`)}
     ${block('Codex (~/.codex/config.toml)', `[mcp_servers.${name}]\nurl = "${mcpUrl()}"\nhttp_headers = { Authorization = "Bearer ${key}" }`)}
-    <h3>Claude app</h3><p>Add a custom connector with the address ${esc(mcpUrl())} and the request header <code>Authorization: Bearer</code> followed by the key.</p>`, (el) => {
+    <h3>Claude app</h3><p>Add a custom connector with the address above and the request header <code>Authorization: Bearer</code> followed by the key.</p>`, (el) => {
     el.addEventListener('click', (e) => { const t = (e.target as HTMLElement).closest<HTMLElement>('[data-copy]'); if (t) copy(t.dataset.copy!); });
   }, true);
 }

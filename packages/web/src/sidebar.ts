@@ -3,7 +3,7 @@ import { logout } from './auth.ts';
 import { IC } from './icons.ts';
 import { lensDots } from './lenses.ts';
 import { deletePage } from './page.ts';
-import { S, canEdit, change, newPage, openPage, openTab, worldId } from './state.ts';
+import { S, canEdit, change, newPage, openPage, openTab, showing, worldId } from './state.ts';
 import { $, ask, attempt, confirm, dialog, esc, local, menu, plural, toast } from './ui.ts';
 
 const openKey = () => `open:${worldId()}`;
@@ -26,59 +26,82 @@ export function setSidebar(root: HTMLElement, on: boolean) {
   paintSidebar(root);
 }
 
-/** The closed sidebar: folders open it again, the screens below just open. */
-function paintStrip(root: HTMLElement) {
-  const { world } = S.view.data, [kind, id] = S.active?.split('/') ?? [];
-  let top = kind === 'page' ? S.view.folder(S.view.page(id)?.folderId) : undefined;
-  while (top?.parentId) top = S.view.folder(top.parentId);
-  const screen = (key: string, icon: string, label: string) => `<a class="ib" href="#/${world.id}/${key}" title="${label}" aria-label="${label}" ${kind === key || (key === 'maps' && kind === 'map') ? 'aria-current="page"' : ''}>${icon}</a>`;
-  root.innerHTML = `<div class="shead"><button class="ib" data-do="open" title="${esc(world.name)}" aria-label="Open the sidebar">${world.icon ? `<span class="emoji">${esc(world.icon)}</span>` : IC.sidebar}</button></div>
-    <div class="tree"><button class="ib" data-do="find" title="Go to page (Ctrl K)" aria-label="Go to page">${IC.search}</button>
-      ${S.view.foldersIn(null).map((f) => `<button class="ib" data-show="${f.id}" title="${esc(f.name)}" aria-label="Open folder ${esc(f.name)}" ${f === top ? 'aria-current="true"' : ''}>${f.icon ? `<span class="emoji">${esc(f.icon)}</span>` : `<span class="letter">${esc([...f.name][0].toUpperCase())}</span>`}</button>`).join('')}</div>
-    <nav class="screens" aria-label="Screens">${screen('timeline', IC.timeline, 'Timeline')}${screen('graph', IC.graph, 'Graph')}${screen('maps', IC.map, 'Maps')}${screen('settings', IC.gear, 'Settings')}
-      <button class="ib" data-do="me" title="${esc(S.me.email)}" aria-label="Account">${IC.user}</button></nav>`;
-}
+/** The folder that is shown beside the closed sidebar, and what was on screen when it opened. */
+let fly: string | undefined, flyFrom: string | undefined;
+const closeFly = (root: HTMLElement) => { if (fly) { fly = undefined; paintSidebar(root); } };
 
-export function paintSidebar(root: HTMLElement) {
-  if (isStrip()) { paintStrip(root); return; }
-  const { world } = S.view.data, many = S.me.worlds.length > 1, scroll = root.querySelector('.tree')?.scrollTop ?? 0;
-  const active = S.active?.split('/') ?? [];
-  const pageRow = (p: Page, d: number) => `<li><a class="trow" style="--d:${d}" draggable="${canEdit()}" data-page="${p.id}" href="#/${world.id}/page/${p.id}" ${active[0] === 'page' && active[1] === p.id ? 'aria-current="page"' : ''}><span class="tn">${esc(p.name)}</span>${lensDots(p)}</a></li>`;
-  const folderRow = (f: Folder, d: number): string => {
+const screenLink = (key: string, icon: string, label: string, strip: boolean) => {
+  const kind = showing()?.split('/')[0], on = kind === key || (key === 'maps' && kind === 'map') ? 'aria-current="page"' : '';
+  return `<a class="${strip ? 'ib' : `trow${key === 'settings' ? ' onbar' : ''}`}" href="#/${worldId()}/${key}" ${strip ? `title="${label}" aria-label="${label}"` : ''} ${on}>${icon}${strip ? '' : `<span class="tn">${label}</span>`}</a>`;
+};
+const screens = (strip: boolean) => screenLink('timeline', IC.timeline, 'Timeline', strip) + screenLink('graph', IC.graph, 'Graph', strip) + screenLink('maps', IC.map, 'Maps', strip) + screenLink('settings', IC.gear, 'Settings', strip);
+
+/** The pages and folders in a folder, as rows. */
+function level(id: string | null, d: number): string {
+  const [kind, now] = showing()?.split('/') ?? [];
+  const pageRow = (p: Page) => `<li><div class="trow leaf" style="--d:${d}" draggable="${canEdit()}" data-page="${p.id}"><a class="tbtn" draggable="false" href="#/${worldId()}/page/${p.id}" ${kind === 'page' && now === p.id ? 'aria-current="page"' : ''}><span class="tn">${esc(p.name)}</span></a>${lensDots(p)}
+    ${canEdit() ? `<span class="tacts"><button class="ib" data-more="${p.id}" aria-label="More for ${esc(p.name)}">${IC.dots}</button></span>` : ''}</div></li>`;
+  const folderRow = (f: Folder) => {
     const on = opened().has(f.id);
     return `<li><div class="trow folder" style="--d:${d}" draggable="${canEdit()}" data-folder="${f.id}"><button class="tbtn" data-toggle="${f.id}" aria-expanded="${on}"><span class="chev">${IC.chev}</span>${f.icon ? `<span class="emoji">${esc(f.icon)}</span>` : ''}<span class="tn">${esc(f.name)}</span></button>
       ${canEdit() ? `<span class="tacts"><button class="ib" data-more="${f.id}" aria-label="More for ${esc(f.name)}">${IC.dots}</button><button class="ib" data-new="${f.id}" aria-label="New page in ${esc(f.name)}" title="New page">${IC.plus}</button></span>` : ''}</div>
       ${on ? `<ul>${level(f.id, d + 1) || `<li class="tempty" data-empty="${f.id}" style="--d:${d + 1}">Empty</li>`}</ul>` : ''}</li>`;
   };
-  const level = (id: string | null, d: number) => S.view.children(id).map((c) => c.kind === 'folder' ? folderRow(c.item, d) : pageRow(c.item, d)).join('');
-  const screen = (key: string, icon: string, label: string) => `<a class="trow" href="#/${world.id}/${key}" ${active[0] === key || (key === 'maps' && active[0] === 'map') ? 'aria-current="page"' : ''}>${icon}<span class="tn">${label}</span></a>`;
+  return S.view.children(id).map((c) => c.kind === 'folder' ? folderRow(c.item) : pageRow(c.item)).join('');
+}
 
+/** The closed sidebar: icons only. A folder shows its pages beside it, until you choose one. */
+function paintStrip(root: HTMLElement) {
+  const [kind, id] = showing()?.split('/') ?? [], scroll = [...root.querySelectorAll('.tree')].map((x) => x.scrollTop);
+  let top = kind === 'page' ? S.view.folder(S.view.page(id)?.folderId) : undefined;
+  while (top?.parentId) top = S.view.folder(top.parentId);
+  const f = S.view.folder(fly);
+  root.innerHTML = `<div class="shead"><button class="ib" data-do="open" title="Open the sidebar" aria-label="Open the sidebar">${IC.sidebar}</button></div>
+    <div class="tree"><button class="ib" data-do="find" title="Go to page (Ctrl K)" aria-label="Go to page">${IC.search}</button>
+      ${S.view.foldersIn(null).map((x) => `<button class="ib" data-show="${x.id}" title="${esc(x.name)}" aria-label="Pages in ${esc(x.name)}" aria-expanded="${x === f}" ${x === top ? 'aria-current="true"' : ''}>${x.icon ? `<span class="emoji">${esc(x.icon)}</span>` : `<span class="letter">${esc([...x.name][0].toUpperCase())}</span>`}</button>`).join('')}
+      ${canEdit() ? `<button class="ib" data-do="new" title="New page or folder" aria-label="New page or folder">${IC.plus}</button>` : ''}</div>
+    <nav class="screens" aria-label="Screens">${screens(true)}
+      <button class="ib" data-do="me" title="${esc(S.me.email)}" aria-label="Account">${IC.user}</button></nav>
+    ${f ? `<div class="fly" role="dialog" aria-label="${esc(f.name)}"><header><b>${esc(f.name)}</b>${canEdit() ? `<button class="ib" data-more="${f.id}" aria-label="More for ${esc(f.name)}">${IC.dots}</button><button class="ib" data-new="${f.id}" title="New page" aria-label="New page in ${esc(f.name)}">${IC.plus}</button>` : ''}</header><ul class="tree">${level(f.id, 0) || '<li class="tempty">Empty</li>'}</ul></div>` : ''}`;
+  root.querySelectorAll('.tree').forEach((x, i) => { x.scrollTop = scroll[i] ?? 0; });
+  const box = root.querySelector<HTMLElement>('.fly');
+  if (box) box.style.top = `${Math.max(8, Math.min($(`[data-show="${fly}"]`, root).getBoundingClientRect().top - 6, innerHeight - box.offsetHeight - 8))}px`;
+}
+
+export function paintSidebar(root: HTMLElement) {
+  if (fly && (!isStrip() || flyFrom !== S.active || !S.view.folder(fly))) fly = undefined;
+  if (isStrip()) { paintStrip(root); return; }
+  const { world } = S.view.data, many = S.me.worlds.length > 1, scroll = root.querySelector('.tree')?.scrollTop ?? 0;
   root.innerHTML = `
     <div class="shead">
       ${many ? `<button class="wname" data-do="switch" title="Switch world">${world.icon ? `<span class="emoji">${esc(world.icon)}</span>` : ''}<b>${esc(world.name)}</b>${IC.switch}</button>`
         : `<span class="wname">${world.icon ? `<span class="emoji">${esc(world.icon)}</span>` : ''}<b>${esc(world.name)}</b></span>`}
       <button class="ib" data-do="find" title="Go to page (Ctrl K)" aria-label="Go to page">${IC.search}</button>
       ${canEdit() ? `<button class="ib" data-do="new" title="New page or folder" aria-label="New page or folder">${IC.plus}</button>` : ''}
+      <button class="ib" data-do="fold" title="Close the sidebar" aria-label="Close the sidebar">${IC.sidebar}</button>
     </div>
     <ul class="tree" aria-label="Pages">${level(null, 0) || `<li class="tempty">${canEdit() ? 'No pages yet. Use + to write the first one.' : 'No pages yet.'}</li>`}</ul>
-    <nav class="screens" aria-label="Screens">
-      ${screen('timeline', IC.timeline, 'Timeline')}${screen('graph', IC.graph, 'Graph')}${screen('maps', IC.map, 'Maps')}${screen('settings', IC.gear, 'Settings')}
-      <button class="trow" data-do="me">${IC.user}<span class="tn">${esc(S.me.email)}</span></button>
+    <nav class="screens" aria-label="Screens">${screens(false)}
+      <button class="trow onbar" data-do="me">${IC.user}<span class="tn">${esc(S.me.email)}</span></button>
     </nav>`;
   $('.tree', root).scrollTop = scroll;
 }
 
 export function bindSidebar(root: HTMLElement) {
   narrow.onchange = () => paintSidebar(root);
+  // Anywhere else closes the pages beside the closed sidebar. A menu or dialog that belongs to them doesn't.
+  document.addEventListener('pointerdown', (e) => { if (fly && root.isConnected && !(e.target as HTMLElement).closest('.fly,[data-show],.menu,dialog')) closeFly(root); });
+  root.onkeydown = (e) => { if (e.key === 'Escape' && fly) { const back = fly; closeFly(root); $(`[data-show="${back}"]`, root).focus(); } };
   root.onclick = (e) => {
     const el = (e.target as HTMLElement).closest<HTMLElement>('[data-show],[data-toggle],[data-more],[data-new],[data-do]');
-    if (!el) { if ((e.target as HTMLElement).closest('a')) sidebarHooks.close(); return; }
+    if (!el) { if ((e.target as HTMLElement).closest('a')) { sidebarHooks.close(); setTimeout(() => closeFly(root)); } return; }
     const d = el.dataset;
-    if (d.show) { setOpen(d.show, true); setSidebar(root, true); $(`[data-toggle="${d.show}"]`, root).focus(); }
-    else if (d.do === 'open') setSidebar(root, true);
+    if (d.show) { fly = fly === d.show ? undefined : d.show; flyFrom = S.active; paintSidebar(root); (root.querySelector<HTMLElement>('.fly .tbtn') ?? $(`[data-show="${d.show}"]`, root)).focus({ preventScroll: true }); }
+    else if (d.do === 'open') { setSidebar(root, true); $('[data-do=fold]', root).focus(); }
+    else if (d.do === 'fold') { if (narrow.matches) sidebarHooks.close(); else { setSidebar(root, false); $('[data-do=open]', root).focus(); } }
     else if (d.toggle) { setOpen(d.toggle, !opened().has(d.toggle)); paintSidebar(root); $(`[data-toggle="${d.toggle}"]`, root).focus({ preventScroll: true }); }
     else if (d.new) { setOpen(d.new, true); sidebarHooks.close(); void newPage(d.new); }
-    else if (d.more) folderMenu(S.view.folder(d.more)!, el);
+    else if (d.more) { const f = S.view.folder(d.more); if (f) folderMenu(f, el); else pageMenu(S.view.page(d.more)!, el); }
     else if (d.do === 'find') goTo();
     else if (d.do === 'new') menu(el, [
       { label: 'New page', icon: IC.edit, run: () => { sidebarHooks.close(); void newPage(null); } },
@@ -94,10 +117,7 @@ export function bindSidebar(root: HTMLElement) {
     e.preventDefault();
     const at = { x: e.clientX, y: e.clientY };
     if (el.dataset.folder) folderMenu(S.view.folder(el.dataset.folder)!, at);
-    else {
-      const p = S.view.page(el.dataset.page!)!;
-      menu(at, [{ label: 'Open in new tab', run: () => openTab(`page/${p.id}`, false, true) }, { label: 'Edit', run: () => openPage(p, true) }, '-', ...upDown(p.id, p.folderId), { label: 'Move to…', run: () => moveDialog('page', p.id) }, '-', { label: 'Delete', danger: true, run: () => deletePage(p) }]);
-    }
+    else pageMenu(S.view.page(el.dataset.page!)!, at);
   };
 
   /* Drag a page or folder: on a folder to put it in there, or between two rows to give it that place. */
@@ -107,7 +127,7 @@ export function bindSidebar(root: HTMLElement) {
     const el = e.target as HTMLElement, empty = el.closest<HTMLElement>('[data-empty]');
     if (empty) return { to: empty.dataset.empty!, row: empty, mark: 'into' };
     const row = el.closest<HTMLElement>('[data-folder],[data-page]');
-    if (!row) return el.closest('.tree') ? { to: null, mark: 'into' } : undefined;
+    if (!row) return el.closest('.tree') && !isStrip() ? { to: null, mark: 'into' } : undefined;
     const r = row.getBoundingClientRect(), y = (e.clientY - r.top) / r.height, f = row.dataset.folder, id = (f ?? row.dataset.page)!;
     const parent = (f ? S.view.folder(f)?.parentId : S.view.page(id)?.folderId) ?? null;
     if (f && y > 0.25 && (y < 0.75 || opened().has(f))) return { to: f, row, mark: 'into' };
@@ -185,6 +205,17 @@ function newFolder(parentId: string | null) {
   ask('New folder', '', 'Create', async (name) => { const f = await S.world.createFolder({ name, parentId }); if (parentId) setOpen(parentId, true); setOpen(f.id, true); await change(async () => undefined); });
 }
 
+function pageMenu(p: Page, at: HTMLElement | { x: number; y: number }) {
+  menu(at, [
+    { label: 'Open in new tab', run: () => { sidebarHooks.close(); openTab(`page/${p.id}`, false, true); } },
+    { label: 'Edit', run: () => { sidebarHooks.close(); openPage(p, true); } },
+    '-',
+    ...upDown(p.id, p.folderId),
+    { label: 'Move to…', run: () => moveDialog('page', p.id) },
+    '-',
+    { label: 'Delete', danger: true, run: () => deletePage(p) },
+  ]);
+}
 function folderMenu(f: Folder, at: HTMLElement | { x: number; y: number }) {
   menu(at, [
     { label: 'New page', run: () => { setOpen(f.id, true); void newPage(f.id); } },

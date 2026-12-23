@@ -20,6 +20,8 @@ export const S = {
 };
 export const canEdit = () => S.role === 'editor';
 export const worldId = () => S.view.data.world.id;
+/** The tab on screen. With no tab open, that is the first page of the world. */
+export const showing = (): string | undefined => { if (S.active) return S.active; const first = S.view.inOrder()[0]; return first && `page/${first.id}`; };
 
 let onChange: () => void = () => undefined;
 export const whenChanged = (fn: () => void) => { onChange = fn; };

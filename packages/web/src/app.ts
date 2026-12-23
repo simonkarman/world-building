@@ -5,8 +5,8 @@ import { IC } from './icons.ts';
 import { mountMap, mountMaps } from './maps.ts';
 import { flush, forgetPages, mountPage, type Mounted } from './page.ts';
 import { mountSettings, newWorld, settingsHooks } from './settings.ts';
-import { accountMenu, bindSidebar, goTo, paintSidebar, reveal, setSidebar, sidebarHooks } from './sidebar.ts';
-import { S, canEdit, closeAllTabs, closeTab, loadUrls, openTab, reload, restoreTabs, whenChanged, worldId } from './state.ts';
+import { accountMenu, bindSidebar, goTo, paintSidebar, reveal, sidebarHooks } from './sidebar.ts';
+import { S, canEdit, closeAllTabs, closeTab, loadUrls, newPage, openTab, reload, restoreTabs, showing, whenChanged, worldId } from './state.ts';
 import { mountTimeline } from './timeline.ts';
 import { $, attempt, esc, local, menu } from './ui.ts';
 
@@ -72,13 +72,12 @@ async function openWorld(id: string, first = false) {
 function shell() {
   $('#app').className = local.get('sidebar') === 'closed' && innerWidth > 760 ? 'noside' : '';
   $('#app').innerHTML = `<aside class="sidebar" id="sidebar" aria-label="World"></aside><div class="shade"></div>
-    <div class="work"><div class="tabbar"><button class="ib" id="sidebtn" title="Show or hide the sidebar" aria-label="Show or hide the sidebar">${IC.sidebar}</button><div class="tabs" role="tablist"></div><button class="ib" id="closeall" title="Close all tabs" aria-label="Close all tabs" hidden>${IC.closeAll}</button></div><main id="main"></main></div>`;
+    <div class="work"><div class="tabbar"><button class="ib bar" id="sidebtn" aria-label="Pages">${IC.sidebar}</button><div class="tabs" role="tablist"></div><button class="ib" id="closeall" title="Close all tabs" aria-label="Close all tabs" hidden>${IC.closeAll}</button><span class="bar barend"><a class="ib" id="barset" href="#/${worldId()}/settings" aria-label="Settings">${IC.gear}</a><button class="ib" id="barme" aria-label="Account">${IC.user}</button></span></div><main id="main"></main></div>`;
   bindSidebar($('#sidebar'));
   $('.shade').onclick = () => $('#app').classList.remove('side');
-  $('#sidebtn').onclick = () => {
-    if (innerWidth <= 760) { $('#app').classList.toggle('side'); return; }
-    setSidebar($('#sidebar'), $('#app').classList.contains('noside'));
-  };
+  // Only on a phone, where the sidebar is out of sight.
+  $('#sidebtn').onclick = () => $('#app').classList.toggle('side');
+  $('#barme').onclick = (e) => menu(e.currentTarget as HTMLElement, accountMenu());
   $('#closeall').onclick = () => void closeAll();
   const tabs = $('.tabs');
   tabs.onclick = (e) => {
@@ -128,11 +127,12 @@ const title = (key: string) => {
 
 function paint() {
   if (!document.querySelector('#main')) return;
-  const { active } = S, main = $('#main');
-  if (active && active !== shown && active.startsWith('page/')) reveal(active.slice(5));
+  const active = showing(), main = $('#main');
+  if (S.active && active && active !== shown && active.startsWith('page/')) reveal(active.slice(5));
   paintSidebar($('#sidebar'));
-  $('.tabs').innerHTML = S.tabs.map((k) => `<div class="tab" data-tab="${esc(k)}" role="tab" tabindex="0" aria-selected="${k === active}"><span>${esc(title(k))}</span><button data-close aria-label="Close ${esc(title(k))}">${IC.x}</button></div>`).join('');
+  $('.tabs').innerHTML = S.tabs.map((k) => `<div class="tab" data-tab="${esc(k)}" role="tab" tabindex="0" aria-selected="${k === S.active}"><span>${esc(title(k))}</span><button data-close aria-label="Close ${esc(title(k))}">${IC.x}</button></div>`).join('');
   $('#closeall').hidden = S.tabs.length < 2;
+  $('#barset').toggleAttribute('aria-current', active === 'settings');
   if (active !== shown) { $('.tabs [aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); $('#sidebar [aria-current]')?.scrollIntoView({ block: 'nearest' }); }
   shown = active;
   document.title = active ? `${title(active)} · ${S.view.data.world.name}` : S.view.data.world.name;
@@ -140,8 +140,9 @@ function paint() {
   mounted?.view.dispose();
   mounted = undefined;
   if (!active) {
-    main.innerHTML = `<div class="empty"><h1>${esc(S.view.data.world.name)}</h1><p>${esc(S.view.data.world.description ?? '')}</p><button class="btn" data-find>Go to page</button></div>`;
-    $('[data-find]', main).onclick = goTo;
+    main.innerHTML = `<div class="empty"><h1>${esc(S.view.data.world.name)}</h1><p>No pages yet.</p>${canEdit() ? '<button class="btn primary" data-first>Write the first page</button>' : ''}</div>`;
+    const b = main.querySelector<HTMLElement>('[data-first]');
+    if (b) b.onclick = () => void newPage(null);
     return;
   }
   const [kind, id] = active.split('/'), root = document.createElement('div');
@@ -154,6 +155,6 @@ function keys(e: KeyboardEvent) {
   const mod = e.metaKey || e.ctrlKey, typing = (e.target as HTMLElement).closest('input,textarea,select,[contenteditable=true],dialog');
   if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!document.querySelector('dialog[open]')) goTo(); }
   else if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); void flush(); }
-  else if (!mod && !e.altKey && !typing && e.key === 'e' && canEdit() && S.active?.startsWith('page/')) { e.preventDefault(); openTab(S.active, true); }
+  else if (!mod && !e.altKey && !typing && e.key === 'e' && canEdit() && showing()?.startsWith('page/')) { e.preventDefault(); openTab(showing()!, true); }
   else if (e.key === 'Enter' && (e.target as HTMLElement).matches('.tab')) openTab((e.target as HTMLElement).dataset.tab!);
 }

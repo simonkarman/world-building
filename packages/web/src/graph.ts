@@ -43,7 +43,7 @@ export function mountGraph(root: HTMLElement, centre?: string): Mounted {
     const w = el.clientWidth, h = el.clientHeight, dpr = devicePixelRatio || 1, css = getComputedStyle(document.documentElement);
     // Resolves light-dark() for the canvas.
     const colour = (n: string) => { el.style.setProperty('outline-color', `var(${n})`); return getComputedStyle(el).outlineColor; };
-    const ink = colour('--ink'), mute = colour('--mute'), line = colour('--line2'), accent = colour('--accent');
+    const ink = colour('--ink'), mute = colour('--mute'), line = colour('--line2'), hot = colour('--hot'), warm = colour('--warm');
     if (canvas.width !== w * dpr || canvas.height !== h * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
@@ -51,7 +51,7 @@ export function mountGraph(root: HTMLElement, centre?: string): Mounted {
     const lit = (n: Node) => !hover || n === hover || hover.near.has(n.page.id);
     for (const l of lines) {
       const on = hover && (l.source === hover || l.target === hover);
-      ctx.strokeStyle = on ? accent : line;
+      ctx.strokeStyle = on ? hot : line;
       ctx.globalAlpha = hover && !on ? 0.35 : 1;
       ctx.lineWidth = on ? 1.6 : 1;
       ctx.beginPath(); ctx.moveTo(X(l.source), Y(l.source)); ctx.lineTo(X(l.target), Y(l.target)); ctx.stroke();
@@ -62,7 +62,7 @@ export function mountGraph(root: HTMLElement, centre?: string): Mounted {
     for (const n of [...nodes].sort((a, b) => Number(b === hover) - Number(a === hover) || b.near.size - a.near.size)) {
       const x = X(n), y = Y(n), r = Math.max(2.5, n.r * Math.min(1.3, view.k));
       ctx.globalAlpha = lit(n) ? 1 : 0.25;
-      ctx.fillStyle = n === hover || n.page.id === centre ? accent : mute;
+      ctx.fillStyle = n === hover || n.page.id === centre ? hot : hover?.near.has(n.page.id) ? warm : mute;
       ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill();
       // Names where they fit; the most linked pages go first.
       const half = ctx.measureText(n.page.name).width / 2, box: [number, number, number, number] = [x - half - 4, y + r + 2, x + half + 4, y + r + 18];

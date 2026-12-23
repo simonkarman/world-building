@@ -9,7 +9,7 @@ import { S, canEdit, change, changed, newPage, openPage, openTab, reload } from 
 import { $, attempt, confirm, dialog, esc, menu, plural, toast, when } from './ui.ts';
 import { moveDialog } from './sidebar.ts';
 
-type Panel = 'links' | 'props' | 'history';
+type Panel = 'info' | 'history';
 let panel: Panel | undefined;
 
 /** The text of pages that are open, so switching tabs is instant. */
@@ -22,6 +22,8 @@ addEventListener('pagehide', () => void writing?.flush(true));
 addEventListener('beforeunload', (e) => { if (unsaved()) e.preventDefault(); });
 export const forgetPages = () => cache.clear();
 
+/** On a phone the panel floats over the page, so it doesn't stay open for the next page. */
+const phone = matchMedia('(max-width:760px)');
 const valueText = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x !== 'object') ? v.join(', ') : v && typeof v === 'object' ? JSON.stringify(v) : String(v ?? '');
 const valueHtml = (v: string) => toHtml(v, S.view, S.urls, canEdit()).replace(/^<p>|<\/p>\n?$/g, '');
 
@@ -37,6 +39,7 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
   let dirty = false, saving: Promise<boolean> | undefined;
   const editing = () => S.editing.has(id) && canEdit();
 
+  if (phone.matches) panel = undefined;
   root.innerHTML = '<div class="page"><div class="pmain"><article class="doc"><p class="wait">Loading…</p></article></div><aside class="panel" hidden></aside></div>';
   const doc = $('.doc', root), side = $('.panel', root);
 
@@ -159,11 +162,9 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
     for (const x of doc.querySelectorAll<HTMLElement>('[data-star],[data-note]')) if ((x.dataset.star ?? x.dataset.note) === key) { x.classList.add('lit'); if (!x.contains(from)) x.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
   };
   const buttons = () => {
-    const n = S.view.linkedFrom(page()).length;
     $('.pbtns', doc).innerHTML = `
       ${canEdit() ? editing() ? `<button class="btn small primary" data-do="done">Done</button>` : `<button class="ib" data-do="edit" title="Edit (E)" aria-label="Edit">${IC.edit}</button>` : ''}
-      <button class="ib" data-do="links" title="Links" aria-label="Links, ${n} to this page" aria-pressed="${panel === 'links'}">${IC.link}${n ? `<small>${n}</small>` : ''}</button>
-      <button class="ib" data-do="props" title="Properties" aria-label="Properties" aria-pressed="${panel === 'props'}">${IC.props}</button>
+      <button class="ib" data-do="info" title="Properties and links" aria-label="Properties and links" aria-pressed="${panel === 'info'}">${IC.props}</button>
       <button class="ib" data-do="more" title="More" aria-label="More">${IC.dots}</button>`;
   };
   /** All properties in a quiet line under the title. The years are said in words. */
@@ -178,13 +179,7 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
     side.hidden = !panel;
     if (!panel) return;
     const head = (t: string) => `<header><h2>${t}</h2><button class="ib" data-do="close" aria-label="Close">${IC.x}</button></header>`;
-    if (panel === 'links') {
-      const p = page(), list = (ps: Page[]) => ps.map((x) => `<li><a href="#/${S.view.data.world.id}/page/${x.id}">${esc(x.name)}</a><small>${esc(S.view.path(x.folderId).join(' / '))}</small></li>`).join('');
-      const from = S.view.linkedFrom(p), to = S.view.linksTo(p), missing = S.view.missing(p);
-      side.innerHTML = `${head('Links')}
-        <h3>Linked from</h3>${from.length ? `<ul class="plist">${list(from)}</ul>` : '<p class="none">No page links here yet.</p>'}
-        <h3>Links to</h3>${to.length || missing.length ? `<ul class="plist">${list(to)}${missing.map((m) => `<li>${canEdit() ? `<button class="pl missing" data-create="${esc(m)}">${esc(m)}</button>` : `<span class="pl missing">${esc(m)}</span>`}<small>Not written yet</small></li>`).join('')}</ul>` : '<p class="none">No links on this page.</p>'}`;
-    } else if (panel === 'props') props(head('Properties'));
+    if (panel === 'info') { side.innerHTML = `${head('Properties')}<section class="pprops"></section><h2 class="plinksh">Links</h2><section class="plinks"></section>`; props(); links(); }
     else {
       side.innerHTML = `${head('History')}<p class="wait">Loading…</p>`;
       void attempt(() => S.world.history(id)).then((h) => {
@@ -193,21 +188,28 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
       });
     }
   };
+  const links = () => {
+    const p = page(), list = (ps: Page[]) => ps.map((x) => `<li><a href="#/${S.view.data.world.id}/page/${x.id}">${esc(x.name)}</a><small>${esc(S.view.path(x.folderId).join(' / '))}</small></li>`).join('');
+    const from = S.view.linkedFrom(p), to = S.view.linksTo(p), missing = S.view.missing(p);
+    $('.plinks', side).innerHTML = `<h3>Linked from</h3>${from.length ? `<ul class="plist">${list(from)}</ul>` : '<p class="none">No page links here yet.</p>'}
+      <h3>Links to</h3>${to.length || missing.length ? `<ul class="plist">${list(to)}${missing.map((m) => `<li>${canEdit() ? `<button class="pl missing" data-create="${esc(m)}">${esc(m)}</button>` : `<span class="pl missing">${esc(m)}</span>`}<small>Not written yet</small></li>`).join('')}</ul>` : '<p class="none">No links on this page.</p>'}`;
+  };
 
   /** Front matter as a list of names and values. */
-  const props = (head: string) => {
+  const props = () => {
+    const box = $('.pprops', side);
     const show = valueText;
     const lists = new Set(Object.keys(meta).filter((k) => Array.isArray(meta[k]))), objects = new Set(Object.keys(meta).filter((k) => meta[k] && typeof meta[k] === 'object' && show(meta[k]).startsWith('{')));
     if (!editing()) {
       const rows = Object.entries(meta);
-      side.innerHTML = `${head}${rows.length ? `<dl class="props">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${valueHtml(show(v))}</dd>`).join('')}</dl>` : '<p class="none">No properties. They can hold years, and anything else you like.</p>'}
+      box.innerHTML = `${rows.length ? `<dl class="props">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${valueHtml(show(v))}</dd>`).join('')}</dl>` : '<p class="none">No properties. They can hold years, and anything else you like.</p>'}
         ${canEdit() ? '<button class="btn small" data-do="editprops">Edit properties</button>' : ''}`;
       return;
     }
     const known = [...new Set(['year', 'start', 'end', ...S.view.data.pages.flatMap((p) => Object.keys(p.meta))])];
     const row = (k = '', v = '') => `<div class="prow"><input class="in k" value="${esc(k)}" list="propnames" placeholder="name" aria-label="Name"><input class="in v" value="${esc(v)}" placeholder="value" aria-label="Value" ${objects.has(k) ? 'readonly title="Change this one with an AI, or in an export"' : ''}><button class="ib" data-remove aria-label="Remove">${IC.x}</button></div>`;
     const timed = ['year', 'start', 'end'].some((k) => k in meta);
-    side.innerHTML = `${head}<div class="prows">${Object.entries(meta).map(([k, v]) => row(k, show(v))).join('')}</div>
+    box.innerHTML = `<div class="prows">${Object.entries(meta).map(([k, v]) => row(k, show(v))).join('')}</div>
       <datalist id="propnames">${known.map((k) => `<option value="${esc(k)}">`).join('')}</datalist>
       <button class="btn small" data-do="addprop">Add property</button>
       <div class="yearadd" ${timed ? 'hidden' : ''}><p class="hint">Put this page on the timeline:</p><button class="btn small" data-years="year">One year</button><button class="btn small" data-years="start,end">Start and end</button></div>
@@ -234,7 +236,7 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
       touch();
     };
     rows.oninput = read;
-    side.onclick = (e) => {
+    box.onclick = (e) => {
       const el = e.target as HTMLElement;
       if (el.closest('[data-remove]')) { el.closest('.prow')!.remove(); read(); }
       const add = el.closest<HTMLElement>('[data-years]')?.dataset.years?.split(',') ?? (el.closest('[data-do=addprop]') ? [''] : []);
@@ -264,13 +266,15 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
     const at = S.view.path(page().folderId).join(' / ');
     confirm(`Create ${name}?`, `This page doesn't exist yet. It will be made ${at ? `in ${at}` : 'at the top, outside any folder'}.`, 'Create page', () => newPage(page().folderId, name), false);
   };
+  /** Start to write. The first page can be on screen without a tab; it gets one then. */
+  const edit = () => { if (S.active === `page/${id}`) { S.editing.add(id); void show(true); } else openTab(`page/${id}`, true); };
   const act = (what: string, el: HTMLElement) => {
-    const toggle = (p: Panel) => { panel = panel === p ? undefined : p; side.onclick = null; showPanel(); buttons(); };
+    const toggle = (p: Panel) => { panel = panel === p ? undefined : p; showPanel(); buttons(); };
     switch (what) {
-      case 'edit': S.editing.add(id); status = ''; void show(true); break;
+      case 'edit': status = ''; edit(); break;
       case 'done': void done(); break;
-      case 'editprops': S.editing.add(id); void show(true); break;
-      case 'links': case 'props': toggle(what); break;
+      case 'editprops': edit(); break;
+      case 'info': toggle(what); break;
       case 'close': panel = undefined; showPanel(); buttons(); break;
       case 'more': menu(el, [
         { label: 'History', icon: IC.history, run: () => { panel = 'history'; showPanel(); buttons(); } },
@@ -284,7 +288,8 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
   root.onclick = (e) => {
     const el = (e.target as HTMLElement).closest<HTMLElement>('[data-do],[data-create],[data-version],[data-lens],[data-view],[data-star],[data-fold],[data-write],[data-need],[data-noneed],[data-setup]'), d = el?.dataset ?? {};
     const again = (sel: string) => { text(); doc.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true }); };
-    if (el?.dataset.do) act(el.dataset.do, el);
+    if (e.target === root.firstElementChild && phone.matches && panel) act('close', root); // beside the floating panel
+    else if (el?.dataset.do) act(el.dataset.do, el);
     else if (el?.dataset.create) createMissing(el.dataset.create);
     else if (el?.dataset.version) showVersion(el.dataset.version);
     else if (d.lens) { toggleLens(d.lens); again(`[data-lens="${d.lens}"]`); }
@@ -294,10 +299,10 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
     else if (d.write) { writeLens = d.write; act('edit', el!); }
     else if (d.need ?? d.noneed) void setNeeded((d.need ?? d.noneed)!, !!d.need);
     else if (d.setup) void setUpLens(d.setup);
-    else if ((e.target as HTMLElement).closest('.facts') && !(e.target as HTMLElement).closest('a') && panel !== 'props') act('props', root);
+    else if ((e.target as HTMLElement).closest('.facts') && !(e.target as HTMLElement).closest('a') && panel !== 'info') act('info', root);
     else if ((e.target as HTMLElement).matches('.md img,.lt img')) dialog((e.target as HTMLImageElement).alt || 'Image', `<img class="big" src="${esc((e.target as HTMLImageElement).src)}" alt="">`, () => undefined, true);
   };
-  root.onkeydown = (e) => { if (e.key === 'Enter' && (e.target as HTMLElement).matches('span[data-create]')) (e.target as HTMLElement).click(); };
+  root.onkeydown = (e) => { if (e.key === 'Escape' && panel && phone.matches) act('close', root); if (e.key === 'Enter' && (e.target as HTMLElement).matches('span[data-create]')) (e.target as HTMLElement).click(); };
   void show();
 
   return {
@@ -306,7 +311,7 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
       if (gone || !page()) return;
       const stale = cache.get(id)?.version !== page().version;
       if (editing() !== !!editor || (!editor && (stale || lensesThen !== JSON.stringify(worldLenses()))) || (stale && !dirty && !saving)) void show(true);
-      else { if (!editor && body) text(); buttons(); $('.crumb', doc).textContent = S.view.path(page().folderId).join(' / '); if (panel === 'links') showPanel(); }
+      else { if (!editor && body) text(); buttons(); $('.crumb', doc).textContent = S.view.path(page().folderId).join(' / '); if (panel === 'info') links(); }
     },
   };
 }

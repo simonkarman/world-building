@@ -2,7 +2,7 @@
 :root{color-scheme:light dark;
 --bg:light-dark(#ffffff,#14181a);--side:light-dark(#f5f7f7,#101315);--ink:light-dark(#1a1f22,#e3e8ea);--mute:light-dark(#647077,#8e9aa0);
 --line:light-dark(#e3e8ea,#262d30);--line2:light-dark(#c9d1d5,#3a4449);--soft:light-dark(#eaeeef,#1e2427);
---accent:light-dark(#23566e,#86bcd6);--on:light-dark(#ffffff,#10181c);--amber:light-dark(#9a5b00,#f2b84b);--red:light-dark(#b3372b,#ff8b7d);
+--accent:light-dark(#23566e,#86bcd6);--on:light-dark(#ffffff,#10181c);--amber:light-dark(#9a5b00,#f2b84b);--red:light-dark(#b3372b,#ff8b7d);--hot:light-dark(#e8590c,#ff9d4d);--warm:light-dark(#f7a876,#b8693a);
 --ui:"Inter Variable",system-ui,sans-serif;--text:"Literata Variable",Georgia,serif;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -39,14 +39,22 @@ label small{display:block;font-weight:400;color:var(--mute);margin-top:4px}
 form>*+*{margin-top:14px}
 
 /* frame */
-#app{height:100dvh;display:grid;grid-template-columns:264px minmax(0,1fr)}
+#app{height:100dvh;display:grid;grid-template-columns:272px minmax(0,1fr)}
 #app.noside{grid-template-columns:48px minmax(0,1fr)}
 @media (min-width:761px){
   .noside .shead{padding:6px 8px;justify-content:center}
   .noside .tree,.noside .screens{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0}
   .noside .sidebar .ib{width:32px;height:32px;padding:0}
-  .noside .sidebar .ib[aria-current]{background:var(--soft);color:var(--accent)}
+  .noside .sidebar .ib[aria-current],.noside .sidebar .ib[aria-expanded=true]{background:var(--soft);color:var(--accent)}
+  .noside .fly .tree{display:block;padding:2px 6px 8px;overflow:auto}
+  .noside .sidebar .fly .ib{width:auto;height:28px;padding:0 5px}
+  .noside .sidebar .fly .tacts .ib{min-width:24px;height:24px}
+  .tabbar .bar{display:none}
+  .shead .ib{min-width:27px;padding:0 5px}
 }
+.fly{position:fixed;left:54px;z-index:18;width:264px;max-height:min(70vh,560px);display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line2);border-radius:10px;box-shadow:0 8px 30px #0003}
+.fly header{display:flex;align-items:center;padding:7px 8px 3px 14px;flex:none}
+.fly header b{flex:1;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .letter{font-weight:600;font-size:13px}
 #app.lone{display:grid;grid-template-columns:1fr;place-items:center}
 .sidebar{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden}
@@ -58,9 +66,11 @@ button.wname:hover{background:var(--soft)}
 .tree{flex:1;overflow:auto;padding:2px 8px 16px}
 .tree.into{box-shadow:inset 0 0 0 2px var(--accent)}
 .trow{display:flex;align-items:center;gap:7px;height:30px;border-radius:6px;padding:0 6px 0 calc(var(--d,0)*16px + 28px);width:100%;border:0;background:none;text-align:left;color:var(--ink)}
+.trow.leaf .tbtn{color:inherit}
 .trow.folder{padding:0 2px 0 calc(var(--d,0)*16px + 4px)}
+.trow.leaf{padding-right:2px}
 .trow:hover{background:var(--soft)}
-.trow[aria-current=page]{background:var(--soft);color:var(--accent);font-weight:600}
+.trow[aria-current=page],.trow:has(>[aria-current=page]){background:var(--soft);color:var(--accent);font-weight:600}
 .trow.into,.tempty.into{box-shadow:inset 0 0 0 2px var(--accent)}
 .trow.before{box-shadow:0 -2px 0 var(--accent);border-radius:0}
 .trow.after{box-shadow:0 2px 0 var(--accent);border-radius:0}
@@ -70,7 +80,10 @@ button.wname:hover{background:var(--soft)}
 .chev .icon{width:12px;height:12px;transition:transform .12s}
 [aria-expanded=true] .chev .icon,.fold[aria-expanded=true] .icon{transform:rotate(90deg)}
 .tacts{display:none}
-.folder:hover .tacts,.folder:focus-within .tacts{display:flex}
+.trow:hover>.tacts,.trow:focus-within>.tacts{display:flex}
+/* Keeps the place of the button, so the dots don't move when you point at a row. */
+.dots+.tacts{display:flex;visibility:hidden}
+.trow:hover>.dots+.tacts,.trow:focus-within>.dots+.tacts{visibility:visible}
 .tacts .ib{min-width:24px;height:24px;padding:0 4px}
 .tempty{color:var(--mute);padding:5px 6px 5px calc(var(--d,0)*16px + 28px)}
 .screens{border-top:1px solid var(--line);padding:8px;flex:none}
@@ -79,6 +92,8 @@ button.wname:hover{background:var(--soft)}
 .screens [aria-current] .icon{color:inherit}
 .work{display:flex;flex-direction:column;overflow:hidden}
 .tabbar{display:flex;align-items:center;height:42px;padding:0 6px;gap:4px;border-bottom:1px solid var(--line);flex:none}
+.barend{display:flex;margin-left:auto;flex:none}
+.barend .ib[aria-current]{color:var(--accent);background:var(--soft)}
 .tabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;height:100%;align-items:center}
 .tab{display:flex;align-items:center;gap:2px;max-width:210px;height:30px;padding:0 3px 0 11px;border-radius:6px;color:var(--mute);cursor:pointer;flex:none}
 .tab span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -228,6 +243,7 @@ input.ptitle{width:100%;border:0;background:none;padding:0;outline:0}
 .panel{width:300px;flex:none;border-left:1px solid var(--line);overflow:auto;padding:14px 18px 40px}
 .panel header{display:flex;align-items:center;height:32px;margin-bottom:10px}
 .panel h2{flex:1;font-size:14px;font-weight:600}
+.panel .plinksh{margin:30px 0 -8px;padding-top:18px;border-top:1px solid var(--line)}
 .panel h3{font-size:13px;font-weight:500;color:var(--mute);margin:18px 0 4px}
 .plist li{padding:5px 0}
 .plist a,.plist .pl{font-weight:500}
@@ -286,12 +302,27 @@ input.ptitle{width:100%;border:0;background:none;padding:0;outline:0}
 .sheet{height:100%;overflow:auto;padding:32px max(32px,calc(50% - 330px)) 80px}
 .shtop{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px}
 .sheet h1{font:600 28px/1.2 var(--text)}
-.sheet h2{font-size:15px;font-weight:600;margin:36px 0 6px}
-.sheet section>*+*{margin-top:14px}
-.sheet section>h2{margin-top:36px}
-.subnav{display:flex;gap:18px;border-bottom:1px solid var(--line);margin-bottom:24px;overflow-x:auto}
-.subnav button{border:0;background:none;padding:8px 0;color:var(--mute);border-bottom:2px solid transparent;flex:none}
-.subnav button[aria-current=true]{color:var(--ink);border-bottom-color:var(--accent);font-weight:500}
+.settings{container-type:inline-size;padding-inline:0}
+.sgrid{max-width:660px;margin:0 auto;padding:0 32px;box-sizing:content-box}
+.secs section+section{margin-top:44px;padding-top:36px;border-top:1px solid var(--line)}
+/* So the last part can come to the top as well. */
+.secs section:last-child{min-height:calc(100dvh - 118px)}
+.secs h2{font:600 21px/1.3 var(--text);margin-bottom:12px}
+.secs h3{font-size:15px;font-weight:600}
+.sbody>*+*{margin-top:14px}
+.sbody>h3{margin-top:34px}
+.subnav{position:sticky;top:-32px;z-index:2;background:var(--bg);display:flex;gap:28px;border-bottom:1px solid var(--line);margin:14px 0 28px;overflow-x:auto;scrollbar-width:none}
+.subnav button{border:0;background:none;padding:11px 0;color:var(--mute);border-bottom:2px solid transparent;flex:none}
+.subnav button:hover{color:var(--ink)}
+.subnav button[aria-current=true]{color:var(--accent);border-bottom-color:var(--accent);font-weight:600}
+/* With room, the names stand beside the settings. */
+@container (min-width:860px){
+  .sgrid{max-width:880px;display:grid;grid-template-columns:150px minmax(0,1fr);gap:24px 56px}
+  .sgrid h1{grid-column:1/-1}
+  .subnav{flex-direction:column;gap:2px;align-self:start;top:0;border:0;margin:0 0 0 -12px;overflow:visible}
+  .subnav button{text-align:left;padding:7px 12px;border:0;border-radius:6px}
+  .subnav button:hover,.subnav button[aria-current=true]{background:var(--soft)}
+}
 .two{display:grid;grid-template-columns:1fr 90px;gap:12px}
 .line{display:flex;gap:8px}
 .line>*{margin:0}
@@ -351,15 +382,17 @@ code{font-family:var(--mono);font-size:13px}
   .sidebar{position:fixed;inset:0 auto 0 0;width:min(300px,86vw);z-index:20;transform:translateX(-101%);transition:transform .16s;visibility:hidden}
   #app.side .sidebar{transform:none;visibility:visible}
   #app.side .shade{display:block;position:fixed;inset:0;background:#0b10134d;z-index:19}
-  .trow{height:38px}.tacts{display:flex}
+  .trow{height:38px}.tacts,.dots+.tacts{display:flex;visibility:visible}
+  .tacts .ib{min-width:32px;height:36px}.onbar{display:none}
+  .tabbar .ib{min-width:36px;height:36px}
   .lbar{order:3;width:100%;justify-content:flex-start}.chip{min-height:34px}.seg button{height:32px;padding:0 11px}.sw button{width:34px;height:34px}
   .pmain{padding:8px 18px 100px}.ptop{margin-bottom:14px}.ptitle{font-size:28px}
-  .page:has(.panel:not([hidden])){display:block;overflow:auto}
-  .page:has(.panel:not([hidden])) .pmain{overflow:visible;padding-bottom:20px}
-  .panel{width:auto;border-left:0;border-top:1px solid var(--line)}
-  .sheet{padding:20px 18px 60px}
+  .page:has(.panel:not([hidden]))::before{content:"";position:fixed;inset:0;z-index:16;background:#0b10134d}
+  .panel{position:fixed;inset:0 0 0 auto;z-index:17;width:min(340px,88vw);background:var(--bg);animation:fromright .16s ease-out}
+  .sheet{padding:20px 18px 60px}.settings{padding-inline:0}.sgrid{padding:0 18px}.subnav{top:-20px}
   .line{flex-wrap:wrap}
   input,select,textarea{font-size:16px}
   .mbar .hint{display:none}
 }
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@keyframes fromright{from{transform:translateX(100%)}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

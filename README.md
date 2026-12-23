@@ -20,6 +20,7 @@ Live at https://world-building.aws.karman.dev. Built like [tracker](https://gith
   `start` with an optional `end` is a period. They are whole numbers and can be negative. Pages with
   years are on the timeline. A value can hold a link too: `ruler: "[Page Name]"`.
 
+- With no tab open, the app shows the first page of the world.
 - Drag pages and folders in the sidebar into any order. Everyone sees that order, and so does AI.
 - A click opens a page in the tab you are in; while you are writing it opens a new one. `Ctrl/Cmd` click
   or the middle button always opens a new tab.
