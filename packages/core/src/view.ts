@@ -1,3 +1,4 @@
+import { lensState } from './lenses.ts';
 import { nameKey } from './markdown.ts';
 import { TOP, type Folder, type Page, type WorldData } from './model.ts';
 
@@ -97,9 +98,11 @@ export class WorldView {
       e.from.push(p.name);
       missing.set(nameKey(l), e);
     }
+    const lenses = this.data.world.lenses ?? [];
     return {
       missingPages: [...missing.values()].sort((a, b) => b.from.length - a.from.length || byName(a, b)),
       unlinkedPages: this.data.pages.filter((p) => !this.linksTo(p).length && !this.linkedFrom(p).length).sort(byName).map((p) => p.name),
+      ...(lenses.length ? { missingLenses: Object.fromEntries(lenses.map((l) => [l.id, this.inOrder().filter((p) => lensState(p, l.id) === 'missing').map((p) => p.name)])) } : {}),
     };
   }
 }

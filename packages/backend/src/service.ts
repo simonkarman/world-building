@@ -1,5 +1,5 @@
 import {
-  Forbidden, IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_PAGE_BYTES, NotFound, RESTORE_HOURS, TOP, UserError, VersionConflict, WorldView, checkName, imagesIn, joinPage,
+  Forbidden, IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_PAGE_BYTES, NotFound, RESTORE_HOURS, TOP, UserError, VersionConflict, WorldView, checkName, imagesIn, joinPage, lensesIn,
   linksIn, nameKey, renameLinks, spanOf, splitPage, yearProblem,
   type Deletion, type Folder, type Image, type Meta, type Page, type PageVersion, type Pin, type Role, type World, type WorldData, type WorldMap,
 } from '@world-building/core';
@@ -54,13 +54,13 @@ export class WorldService {
   /* ---------- pages ---------- */
 
   /** What the text of a page says about it. Refuses text that can't be saved. */
-  private facts(content: string): Pick<Page, 'meta' | 'links' | 'images' | 'span'> {
+  private facts(content: string): Pick<Page, 'meta' | 'links' | 'images' | 'lenses' | 'span'> {
     if (Buffer.byteLength(content) > MAX_PAGE_BYTES) throw new UserError(`A page can be ${MAX_PAGE_BYTES / 1000} KB at most. Split it up.`);
     const { meta, body } = splitPage(content);
     if (JSON.stringify(meta).length > 20_000) throw new UserError('The front matter is too long.');
     const problem = yearProblem(meta);
     if (problem) throw new UserError(problem);
-    return { meta, span: spanOf(meta), links: linksIn(meta, body), images: imagesIn(body) };
+    return { meta, span: spanOf(meta), links: linksIn(meta, body), images: imagesIn(body), lenses: lensesIn(body) };
   }
 
   private async checkFolder(id: string | null | undefined) {

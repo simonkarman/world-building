@@ -9,7 +9,21 @@ export interface World {
   description?: string;
   /** Sent to every AI client that connects to this world. */
   instructions?: string;
+  /** Ways to look at a page besides its story, in the order they are shown. */
+  lenses?: Lens[];
   createdAt: string;
+}
+
+export const LENS_COLOURS = ['blue', 'green', 'amber', 'pink', 'violet'] as const;
+export type LensColour = (typeof LENS_COLOURS)[number];
+/** A lens such as mechanics or art. Its id is what stands after ::: on a page (see lenses.ts). */
+export interface Lens {
+  id: string;
+  colour: LensColour;
+  /** How an AI should treat it. */
+  note?: string;
+  /** Show per page in the sidebar whether it is written. */
+  sidebar: boolean;
 }
 
 export interface Folder { id: string; name: string; parentId: string | null; icon?: string }
@@ -33,6 +47,8 @@ export interface Page {
   links: string[];
   /** Names of the images it shows. */
   images: string[];
+  /** Lenses its text has notes for. Not there on pages from before there were lenses. */
+  lenses?: string[];
   /** Goes up by one on every change, so two writers can't overwrite each other. */
   version: number;
   createdAt: string;

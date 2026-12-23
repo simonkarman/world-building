@@ -2,6 +2,10 @@ const SV = (p: string) => `<svg class="icon" viewBox="0 0 16 16" fill="none" str
 
 export const IC = {
   closeAll: SV('<path d="M2.5 5.5v6.800c0 .7.5 1.2 1.2 1.200h6.8"/><rect x="5" y="2.5" width="8.5" height="8.5" rx="1.3"/><path d="M7.5 5l3.5 3.500M11 5 7.5 8.5"/>'),
+  side: SV('<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M9.5 3v10"/>'),
+  inline: SV('<path d="M2.5 3.5h11M2.5 12.5h11"/><rect x="2.5" y="6" width="11" height="4" rx="1"/>'),
+  star: SV('<path fill="currentColor" stroke="none" d="M8 1.5l2 4.2 4.6.6-3.4 3.2.9 4.6L8 11.900l-4.1 2.2.9-4.600L1.4 6.3 6 5.700z"/>'),
+  up: SV('<path d="M8 13V3.500M4 7.500l4-4 4 4"/>'),
   chev: SV('<path d="M6 3.5 10.5 8 6 12.5"/>'),
   plus: SV('<path d="M8 3v10M3 8h10"/>'),
   x: SV('<path d="M4.5 4.500l7 7M11.5 4.500l-7 7"/>'),

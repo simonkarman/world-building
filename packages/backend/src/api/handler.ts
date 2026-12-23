@@ -13,7 +13,7 @@ import type { Store } from '../store/store.ts';
  * Everyone can use the worlds they were added to; the routes marked * are for admins.
  *
  *   GET    /api/me                                      who you are and your worlds
- *   POST * /api/worlds                                  { name, icon?, description?, instructions? }
+ *   POST * /api/worlds                                  { name, icon?, description?, instructions?, lenses? }
  *   PUT  * /api/worlds/{w}                              the same fields
  *   GET    /api/worlds/{w}                              everything except the text of its pages
  *   POST   /api/worlds/{w}/pages                        { name, folderId?, content? }

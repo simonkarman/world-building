@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WorldView, checkName, imagesIn, joinPage, linksIn, nameKey, renameLinks, spanOf, splitPage, yearProblem, type Page } from '../src/index.ts';
+import { WorldView, checkName, lensState, lensesIn, partsOf, serverInstructions, storyIn, imagesIn, joinPage, linksIn, nameKey, renameLinks, spanOf, splitPage, yearProblem, type Page } from '../src/index.ts';
 
 test('links: page links are found, other brackets are not', () => {
   const text = [
@@ -50,6 +50,35 @@ test('names: capitals and spaces do not make a new page', () => {
   assert.equal(nameKey(' Simon   KARMAN '), nameKey('simon karman'));
   assert.equal(checkName('  A   b '), 'A b');
   for (const bad of ['', 'a[b', 'a|b', '^1']) assert.throws(() => checkName(bad));
+});
+
+test('lenses: notes are taken out of the story, in order and numbered', () => {
+  const text = 'One [A].\n\n:::art\nGrey.\n\n- a\n- b\n:::\nTwo.\n\n:::Mechanics\nScry 1.\n:::\n:::art\nMatte.\n:::\n\n:::\n';
+  assert.deepEqual(partsOf(text), [
+    { text: 'One [A].' }, { lens: 'art', number: 1, text: 'Grey.\n\n- a\n- b' }, { text: 'Two.' },
+    { lens: 'mechanics', number: 1, text: 'Scry 1.' }, { lens: 'art', number: 2, text: 'Matte.' }, { text: ':::' },
+  ]);
+  assert.deepEqual(lensesIn(text), ['art', 'mechanics']);
+  assert.equal(storyIn('A\n\n:::art\nB\n:::\n\nC'), 'A\n\nC');
+});
+
+test('lenses: code is left alone, and a forgotten ::: ends at the next note', () => {
+  assert.deepEqual(partsOf('```\n:::art\nx\n:::\n```'), [{ text: '```\n:::art\nx\n:::\n```' }]);
+  assert.deepEqual(partsOf(':::art\n```\n:::\n```\nend\n:::'), [{ lens: 'art', number: 1, text: '```\n:::\n```\nend' }]);
+  assert.deepEqual(partsOf(':::art\nA\n:::mechanics\nB'), [{ lens: 'art', number: 1, text: 'A' }, { lens: 'mechanics', number: 1, text: 'B' }]);
+  assert.deepEqual(partsOf(':::art\n\n:::\n:::story\nHi'), [{ text: ':::story\nHi' }]);
+  assert.deepEqual(partsOf('A\r\n:::art\r\nB\r\n:::\r\n'), [{ text: 'A' }, { lens: 'art', number: 1, text: 'B' }]);
+  assert.deepEqual(linksIn({}, ':::art\nLike [Coal].\n:::'), ['Coal']);
+});
+
+test('lenses: written, missing or not needed', () => {
+  assert.equal(lensState({ meta: { without: ['Art'] }, lenses: [] }, 'art'), 'not needed');
+  assert.equal(lensState({ meta: { without: 'art, mechanics' } }, 'mechanics'), 'not needed');
+  assert.equal(lensState({ meta: { without: ['art'] }, lenses: ['art'] }, 'art'), 'written');
+  assert.equal(lensState({ meta: {} }, 'art'), 'missing');
+  const w = { id: 'w', name: 'W', createdAt: '' };
+  assert.doesNotMatch(serverInstructions(w, 'viewer'), /Lenses/);
+  assert.match(serverInstructions({ ...w, lenses: [{ id: 'art', colour: 'green', note: 'What it looks like.', sidebar: true }] }, 'viewer'), /- art \(Art\): What it looks like\./);
 });
 
 const page = (id: string, links: string[] = [], extra: Partial<Page> = {}): Page =>

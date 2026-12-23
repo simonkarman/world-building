@@ -1,4 +1,4 @@
-import { spanText, splitPage, type Page } from '@world-building/core';
+import { lensName, partsOf, spanText, splitPage, type LensColour, type Page } from '@world-building/core';
 import bold from '@expo-google-fonts/literata/600SemiBold/Literata_600SemiBold.ttf?url';
 import boldItalic from '@expo-google-fonts/literata/600SemiBold_Italic/Literata_600SemiBold_Italic.ttf?url';
 import regular from '@expo-google-fonts/literata/400Regular/Literata_400Regular.ttf?url';
@@ -13,6 +13,8 @@ const INK = '#1a1f22', MUTE = '#667178', LINE = '#d5dbde', ACCENT = '#23566e';
 const WIDTH = 595.28 - 2 * 72;
 /** The PDF's font has no emoji; without this they would show as empty boxes. */
 const plain = (s: string) => s.replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\uFE0F\u200D\u20E3]/gu, '').replace(/ {2,}/g, ' ');
+
+const LENS: Record<LensColour | 'grey', [ground: string, ink: string]> = { blue: ['#e3effc', '#1d5796'], green: ['#e2f3e4', '#23693a'], amber: ['#fbeecb', '#7d5200'], pink: ['#fbe5ee', '#9c2a5c'], violet: ['#ece7fb', '#5a3fa8'], grey: ['#eceeef', '#4d585e'] };
 
 type Run = ContentText & { text: string };
 
@@ -80,15 +82,25 @@ export async function makePdf({ view, texts, images }: Exported): Promise<Blob> 
     const s = Array.isArray(v) ? v.map((x) => typeof x === 'object' ? JSON.stringify(x) : String(x)).join(', ') : v && typeof v === 'object' ? JSON.stringify(v) : String(v ?? '');
     return toTokens(s).flatMap((t) => runs('tokens' in t ? t.tokens : [t]));
   };
+  /** The story, with each note as a coloured block where it stands. */
+  const text = (body: string): Content[] => {
+    const parts = partsOf(body);
+    return parts.flatMap((x): Content[] => {
+      if (!x.lens) return blocks(toTokens(x.text));
+      const [fillColor, color] = LENS[world.lenses?.find((l) => l.id === x.lens)?.colour ?? 'grey'], many = parts.filter((o) => o.lens === x.lens).length > 1;
+      return [{ table: { widths: ['*'], body: [[{ fillColor, stack: [{ text: `${lensName(x.lens)}${many ? ` ${x.number}` : ''}`, bold: true, fontSize: 9, color, margin: [0, 0, 0, 3] }, ...blocks(toTokens(x.text))] }]] }, margin: [0, 2, 0, 10],
+        layout: { hLineWidth: () => 0, vLineWidth: () => 0, paddingLeft: () => 10, paddingRight: () => 10, paddingTop: () => 7, paddingBottom: () => 1 } }];
+    });
+  };
   const page = (p: Page, depth: number): Content[] => {
     const { meta, body } = splitPage(texts.get(p.id) ?? ''), from = view.linkedFrom(p);
-    const facts = Object.entries(meta).filter(([k]) => !(p.span && ['year', 'start', 'end'].includes(k)));
+    const facts = Object.entries(meta).filter(([k]) => k !== 'without' && !(p.span && ['year', 'start', 'end'].includes(k)));
     return [
       { text: plain(p.name) || p.name, id: p.id, tocItem: true, tocMargin: [depth * 14, 2, 0, 0], fontSize: 18, bold: true, headlineLevel: 2, margin: [0, 18, 0, p.span ? 0 : 6] },
       ...(p.span ? [{ text: spanText(p.span), color: MUTE, margin: [0, 0, 0, 8] as [number, number, number, number], headlineLevel: 9 }] : []),
       ...(facts.length ? [{ table: { widths: ['auto', '*'], body: facts.map(([k, v]) => [{ text: plain(k), color: MUTE, fontSize: 9.5 }, { text: value(v), fontSize: 9.5 }]) }, margin: [0, 0, 0, 10] as [number, number, number, number],
         layout: { hLineWidth: () => 0, vLineWidth: () => 0, paddingLeft: () => 0, paddingRight: () => 14, paddingTop: () => 1, paddingBottom: () => 1 } }] : []),
-      ...blocks(toTokens(body)),
+      ...text(body),
       ...(from.length ? [{ text: [{ text: 'Linked from ' }, ...from.flatMap((x, i) => [...(i ? [{ text: ', ' }] : []), { text: plain(x.name), ...link(x) }])], fontSize: 9, color: MUTE, margin: [0, 2, 0, 6] as [number, number, number, number] }] : []),
     ];
   };

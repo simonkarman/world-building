@@ -1,7 +1,9 @@
-import { joinPage, spanOf, splitPage, yearProblem, type Meta, type Page } from '@world-building/core';
+import { joinPage, spanOf, splitPage, withoutLenses, yearProblem, type Meta, type Page } from '@world-building/core';
 import { ApiError } from './api.ts';
 import { markdownEditor, type MarkdownEditor } from './editor.ts';
 import { IC } from './icons.ts';
+import { inlineHtml, lensBar, lensView, plainHtml, setLensView, sideHtml, toggleLens, worldLenses, type LensView } from './lenses.ts';
+import { setUpLens } from './settings.ts';
 import { toHtml } from './render.ts';
 import { S, canEdit, change, changed, newPage, openPage, openTab, reload } from './state.ts';
 import { $, attempt, confirm, dialog, esc, menu, plural, toast, when } from './ui.ts';
@@ -27,7 +29,10 @@ export interface Mounted { dispose(): void; refresh(): void }
 
 export function mountPage(root: HTMLElement, id: string): Mounted {
   const page = () => S.view.page(id)!;
-  let editor: MarkdownEditor | undefined, meta: Meta = {}, gone = false, saveTimer = 0, status = '';
+  let editor: MarkdownEditor | undefined, meta: Meta = {}, body = '', gone = false, saveTimer = 0, status = '';
+  /** The lens to start writing once the editor is there, and the notes that are folded. */
+  let writeLens: string | undefined, lensesThen = '';
+  const folded = new Set<string>();
   /** Set while this page has changes that are not saved. */
   let dirty = false, saving: Promise<boolean> | undefined;
   const editing = () => S.editing.has(id) && canEdit();
@@ -97,17 +102,21 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
     editor = undefined;
     const parts = splitPage(content), p = page();
     meta = parts.meta;
+    body = parts.body;
+    lensesThen = JSON.stringify(worldLenses());
     const edit = editing();
     root.firstElementChild!.classList.toggle('editing', edit);
     doc.innerHTML = `
-      <div class="ptop"><span class="crumb">${esc(S.view.path(p.folderId).join(' / '))}</span><span class="pstat" role="status">${esc(edit ? status : '')}</span><span class="pbtns"></span></div>
+      <div class="ptop"><span class="crumb">${esc(S.view.path(p.folderId).join(' / '))}</span><span class="pstat" role="status">${esc(edit ? status : '')}</span><span class="lbar"></span><span class="pbtns"></span></div>
       ${edit ? `<input class="ptitle" value="${esc(p.name)}" aria-label="Page name" autocomplete="off">` : `<h1 class="ptitle">${esc(p.name)}</h1>`}
       <dl class="facts" title="Properties"></dl>
-      ${edit ? '<div class="ed"></div>' : `<div class="md">${parts.body.trim() ? toHtml(parts.body, S.view, S.urls, canEdit()) : `<p class="wait">Nothing written here yet.</p>`}</div>`}`;
+      ${edit ? '<div class="ed"></div>' : '<div class="text"></div>'}`;
     buttons();
     facts();
+    if (!edit) text();
     if (edit) {
       editor = markdownEditor($('.ed', doc), parts.body, touch, () => void done());
+      doc.classList.remove('wide');
       writing = mine;
       const title = $<HTMLInputElement>('.ptitle', doc);
       const rename = async () => {
@@ -123,9 +132,31 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
       };
       title.onchange = () => void rename();
       title.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); title.blur(); editor?.focus(); } };
-      if (/^Untitled( \d+)?$/.test(p.name)) { title.focus(); title.select(); } else editor.focus();
+      if (/^Untitled( \d+)?$/.test(p.name)) { title.focus(); title.select(); } else if (writeLens) editor.addNote(writeLens); else editor.focus();
+      writeLens = undefined;
     } else stop();
     showPanel();
+  };
+  /** The story and its lenses, in the view this person chose. */
+  const text = () => {
+    const bar = lensBar(page()), side = !!bar && lensView() === 'side';
+    $('.lbar', doc).innerHTML = bar;
+    doc.classList.toggle('wide', side);
+    $('.text', doc).innerHTML = side ? sideHtml(page(), body) : inlineHtml(page(), body, folded);
+  };
+  /** Says that this page does, or does not, need a lens. */
+  const setNeeded = async (lens: string, needed: boolean) => {
+    const without = withoutLenses(meta).filter((x) => x !== lens), next: Meta = { ...meta };
+    if (!needed) without.push(lens);
+    if (without.length) next.without = without; else delete next.without;
+    await change(() => S.world.savePage(id, joinPage(next, body), page().version));
+  };
+  /** A star was clicked: light up the note and its place in the story. */
+  const light = (key: string, from: HTMLElement) => {
+    const on = !from.classList.contains('lit');
+    for (const x of doc.querySelectorAll('.lit')) x.classList.remove('lit');
+    if (!on) return;
+    for (const x of doc.querySelectorAll<HTMLElement>('[data-star],[data-note]')) if ((x.dataset.star ?? x.dataset.note) === key) { x.classList.add('lit'); if (!x.contains(from)) x.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
   };
   const buttons = () => {
     const n = S.view.linkedFrom(page()).length;
@@ -137,7 +168,7 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
   };
   /** All properties in a quiet line under the title. The years are said in words. */
   const facts = () => {
-    const s = spanOf(meta), rows: [string, string][] = Object.entries(meta).filter(([k]) => !(s && ['year', 'start', 'end'].includes(k))).map(([k, v]) => [k, valueText(v)]);
+    const s = spanOf(meta), rows: [string, string][] = Object.entries(meta).filter(([k]) => k !== 'without' && !(s && ['year', 'start', 'end'].includes(k))).map(([k, v]) => [k, valueText(v)]);
     if (s) rows.unshift(s.end === undefined ? ['since year', `${s.start}`] : s.end === s.start ? ['year', `${s.start}`] : ['years', `${s.start} to ${s.end}`]);
     $('.facts', doc).innerHTML = rows.filter(([, v]) => v).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${valueHtml(v)}</dd></div>`).join('');
   };
@@ -217,7 +248,7 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
 
   const showVersion = (v: string) => void attempt(async () => {
     const { content } = await S.world.version(id, v), { meta: m, body } = splitPage(content);
-    dialog('Older version', `${Object.keys(m).length ? `<dl class="props">${Object.entries(m).map(([k, x]) => `<dt>${esc(k)}</dt><dd>${esc(typeof x === 'object' ? JSON.stringify(x) : x)}</dd>`).join('')}</dl>` : ''}<div class="md">${toHtml(body, S.view, S.urls, false)}</div>${canEdit() ? '<div class="dfoot"><button class="btn primary" data-restore>Restore this version</button></div>' : ''}`, (el, close) => {
+    dialog('Older version', `${Object.keys(m).length ? `<dl class="props">${Object.entries(m).map(([k, x]) => `<dt>${esc(k)}</dt><dd>${esc(typeof x === 'object' ? JSON.stringify(x) : x)}</dd>`).join('')}</dl>` : ''}${plainHtml(body)}${canEdit() ? '<div class="dfoot"><button class="btn primary" data-restore>Restore this version</button></div>' : ''}`, (el, close) => {
       const b = el.querySelector<HTMLElement>('[data-restore]');
       if (b) b.onclick = async () => {
         close();
@@ -251,12 +282,20 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
     }
   };
   root.onclick = (e) => {
-    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-do],[data-create],[data-version]');
+    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-do],[data-create],[data-version],[data-lens],[data-view],[data-star],[data-fold],[data-write],[data-need],[data-noneed],[data-setup]'), d = el?.dataset ?? {};
+    const again = (sel: string) => { text(); doc.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true }); };
     if (el?.dataset.do) act(el.dataset.do, el);
     else if (el?.dataset.create) createMissing(el.dataset.create);
     else if (el?.dataset.version) showVersion(el.dataset.version);
+    else if (d.lens) { toggleLens(d.lens); again(`[data-lens="${d.lens}"]`); }
+    else if (d.view) { setLensView(d.view as LensView); again(`[data-view="${d.view}"]`); }
+    else if (d.star) light(d.star, el!);
+    else if (d.fold) { if (!folded.delete(d.fold)) folded.add(d.fold); again(`[data-fold="${d.fold}"]`); }
+    else if (d.write) { writeLens = d.write; act('edit', el!); }
+    else if (d.need ?? d.noneed) void setNeeded((d.need ?? d.noneed)!, !!d.need);
+    else if (d.setup) void setUpLens(d.setup);
     else if ((e.target as HTMLElement).closest('.facts') && !(e.target as HTMLElement).closest('a') && panel !== 'props') act('props', root);
-    else if ((e.target as HTMLElement).matches('.md img')) dialog((e.target as HTMLImageElement).alt || 'Image', `<img class="big" src="${esc((e.target as HTMLImageElement).src)}" alt="">`, () => undefined, true);
+    else if ((e.target as HTMLElement).matches('.md img,.lt img')) dialog((e.target as HTMLImageElement).alt || 'Image', `<img class="big" src="${esc((e.target as HTMLImageElement).src)}" alt="">`, () => undefined, true);
   };
   root.onkeydown = (e) => { if (e.key === 'Enter' && (e.target as HTMLElement).matches('span[data-create]')) (e.target as HTMLElement).click(); };
   void show();
@@ -266,8 +305,8 @@ export function mountPage(root: HTMLElement, id: string): Mounted {
     refresh() {
       if (gone || !page()) return;
       const stale = cache.get(id)?.version !== page().version;
-      if (editing() !== !!editor || !editor || (stale && !dirty && !saving)) void show(true);
-      else { buttons(); $('.crumb', doc).textContent = S.view.path(page().folderId).join(' / '); if (panel === 'links') showPanel(); }
+      if (editing() !== !!editor || (!editor && (stale || lensesThen !== JSON.stringify(worldLenses()))) || (stale && !dirty && !saving)) void show(true);
+      else { if (!editor && body) text(); buttons(); $('.crumb', doc).textContent = S.view.path(page().folderId).join(' / '); if (panel === 'links') showPanel(); }
     },
   };
 }

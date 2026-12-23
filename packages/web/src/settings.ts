@@ -1,18 +1,21 @@
-import type { McpKey, Person, Role } from '@world-building/core';
+import { LENS_COLOURS, lensName, unknownLenses, type Lens, type LensColour, type McpKey, type Person, type Role } from '@world-building/core';
 import type { BackupInfo } from './api.ts';
 import { IC } from './icons.ts';
 import { forgetPages, type Mounted } from './page.ts';
-import { S, canEdit, change } from './state.ts';
+import { worldLenses } from './lenses.ts';
+import { S, canEdit, change, openTab } from './state.ts';
 import { $, attempt, confirm, dialog, esc, plural, toast, when } from './ui.ts';
 
-type Section = 'world' | 'mcp' | 'export' | 'deleted' | 'people' | 'backups';
+type Section = 'world' | 'lenses' | 'mcp' | 'export' | 'deleted' | 'people' | 'backups';
 let section: Section | undefined;
 /** Set by the app: reads the list of worlds again, and goes to one. */
 export const settingsHooks = { worlds: async (_go?: string) => undefined as void };
 
+let showSection: ((s: Section) => void) | undefined;
+
 export function mountSettings(root: HTMLElement): Mounted {
   const all: [Section, string, boolean][] = [
-    ['world', 'World', S.me.admin], ['mcp', 'MCP', S.me.admin], ['export', 'Export', true], ['deleted', 'Deleted', canEdit()], ['people', 'People', S.me.admin], ['backups', 'Backups', S.me.admin],
+    ['world', 'World', S.me.admin], ['lenses', 'Lenses', S.me.admin], ['mcp', 'MCP', S.me.admin], ['export', 'Export', true], ['deleted', 'Deleted', canEdit()], ['people', 'People', S.me.admin], ['backups', 'Backups', S.me.admin],
   ];
   const mine = all.filter(([, , ok]) => ok);
   if (!section || !mine.some(([s]) => s === section)) section = mine[0][0];
@@ -20,12 +23,13 @@ export function mountSettings(root: HTMLElement): Mounted {
   const body = $('section', root);
   const show = () => {
     for (const b of root.querySelectorAll<HTMLElement>('[data-s]')) b.setAttribute('aria-current', String(b.dataset.s === section));
-    body.onclick = body.onsubmit = null;
-    ({ world: worldSection, mcp: mcpSection, export: exportSection, deleted: deletedSection, people: peopleSection, backups: backupSection })[section!](body);
+    body.onclick = body.onsubmit = body.onchange = null;
+    ({ world: worldSection, lenses: lensSection, mcp: mcpSection, export: exportSection, deleted: deletedSection, people: peopleSection, backups: backupSection })[section!](body);
   };
   $('.subnav', root).onclick = (e) => { const s = (e.target as HTMLElement).dataset.s as Section | undefined; if (s) { section = s; show(); } };
   show();
-  return { dispose: () => undefined, refresh: () => undefined };
+  showSection = (s) => { section = s; show(); };
+  return { dispose: () => { showSection = undefined; }, refresh: () => undefined };
 }
 
 const worldFields = (w: { name?: string; icon?: string; description?: string; instructions?: string }) => `
@@ -47,6 +51,53 @@ export function newWorld() {
       if (w) { close(); await settingsHooks.worlds(w.id); }
     };
   });
+}
+
+/* ---------- lenses ---------- */
+const nextColour = (): LensColour => LENS_COLOURS.find((c) => !worldLenses().some((l) => l.colour === c)) ?? LENS_COLOURS[worldLenses().length % LENS_COLOURS.length];
+const saveLenses = (lenses: Lens[]) => change(() => S.world.update({ lenses }));
+/** Makes a lens that a page uses but the world doesn't have, and goes to its settings. */
+export async function setUpLens(id: string) {
+  if (!(await saveLenses([...worldLenses(), { id, colour: nextColour(), sidebar: true }]))) return;
+  section = 'lenses';
+  openTab('settings');
+  showSection?.('lenses');
+  document.querySelector<HTMLInputElement>(`[data-of="${id}"]`)?.focus();
+}
+function lensSection(el: HTMLElement) {
+  const paint = () => {
+    const mine = worldLenses(), pages = S.view.inOrder(), other = [...new Set(pages.flatMap((p) => unknownLenses(p, mine)))];
+    el.innerHTML = `<p>A lens looks at the same subject in another way, such as how it looks or what it does on a card. On a page, its notes stand between <code>:::name</code> and <code>:::</code>.</p>
+      ${mine.length ? `<ul class="lset">${mine.map((l, i) => `<li><div class="lhead"><b>${esc(lensName(l.id))}</b><code>:::${esc(l.id)}</code><span class="grow"></span>
+          ${i ? `<button class="ib" data-up="${i}" title="Move up" aria-label="Move ${esc(lensName(l.id))} up">${IC.up}</button>` : ''}<button class="ib" data-drop="${i}" title="Remove" aria-label="Remove ${esc(lensName(l.id))}">${IC.x}</button></div>
+        <div class="lopts"><span class="sw" role="group" aria-label="Colour">${LENS_COLOURS.map((c) => `<button class="c-${c}" data-i="${i}" data-colour="${c}" aria-label="${c}" aria-pressed="${l.colour === c}"></button>`).join('')}</span>
+          <label class="check"><input type="checkbox" data-side="${i}" ${l.sidebar ? 'checked' : ''}>Show in the sidebar</label></div>
+        <label>How an AI should treat it<textarea class="in" rows="2" data-note="${i}" data-of="${esc(l.id)}" placeholder="For example: my exact words, copy them and never reword them.">${esc(l.note)}</textarea></label></li>`).join('')}</ul>`
+        : `<p class="none">No lenses yet.</p><button class="btn" data-start>Start with mechanics and art</button>`}
+      <form class="line"><input class="in" name="id" placeholder="Name, such as mechanics" aria-label="Name of a new lens" autocomplete="off" required><button class="btn${mine.length ? '' : ' primary'}">Add lens</button></form>
+      ${other.length ? `<h2>Used on pages, not set up</h2><ul class="rows">${other.map((id) => `<li><span class="grow"><b>${esc(lensName(id))}</b><small>${esc(pages.filter((p) => p.lenses?.includes(id)).map((p) => p.name).join(', '))}</small></span><button class="btn small" data-setup="${esc(id)}">Set up</button></li>`).join('')}</ul>` : ''}`;
+  };
+  /** The lenses with the notes as they are typed now, so a click right after typing never loses them. */
+  const typed = (): Lens[] => worldLenses().map((l) => ({ ...l, note: el.querySelector<HTMLTextAreaElement>(`[data-of="${l.id}"]`)?.value ?? l.note }));
+  const save = async (lenses: Lens[], back?: string) => { const ok = await saveLenses(lenses); paint(); if (back) el.querySelector<HTMLElement>(back)?.focus(); return ok; };
+  const edit = (i: string, patch: Partial<Lens>) => typed().map((l, n) => (n === Number(i) ? { ...l, ...patch } : l));
+  paint();
+  el.onclick = (e) => {
+    const t = (e.target as HTMLElement).closest<HTMLElement>('[data-colour],[data-up],[data-drop],[data-start],[data-setup]'), d = t?.dataset;
+    if (!d) return;
+    if (d.colour) void save(edit(d.i!, { colour: d.colour as LensColour }), `[data-i="${d.i}"][data-colour="${d.colour}"]`);
+    else if (d.up) { const l = [...typed()], i = Number(d.up); [l[i - 1], l[i]] = [l[i], l[i - 1]]; void save(l); }
+    else if (d.drop) { const l = typed()[Number(d.drop)]; confirm(`Remove ${lensName(l.id)}?`, 'What is written with it stays on the pages, in grey. You can set it up again later.', 'Remove', () => save(typed().filter((x) => x.id !== l.id))); }
+    else if (d.setup) void save([...typed(), { id: d.setup, colour: nextColour(), sidebar: true }], `[data-of="${d.setup}"]`);
+    else void save([{ id: 'mechanics', colour: 'blue', note: 'The exact words of the owner. Copy them, never reword them.', sidebar: true }, { id: 'art', colour: 'green', note: 'What it looks like. Input for an art prompt, not the prompt itself.', sidebar: true }]);
+  };
+  el.onchange = (e) => {
+    const t = e.target as HTMLInputElement;
+    if (t.dataset.side) void save(edit(t.dataset.side, { sidebar: t.checked }), `[data-side="${t.dataset.side}"]`);
+    // Without painting again, so the click that left the field still lands.
+    if (t.dataset.note) void saveLenses(edit(t.dataset.note, { note: t.value })).then((ok) => ok && toast('Saved.'));
+  };
+  el.onsubmit = (e) => { e.preventDefault(); const id = String(new FormData(e.target as HTMLFormElement).get('id')); void save([...typed(), { id, colour: nextColour(), sidebar: true }]); };
 }
 
 /* ---------- MCP ---------- */

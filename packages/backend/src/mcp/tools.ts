@@ -1,4 +1,4 @@
-import { MAX_PAGE_BYTES, NotFound, UserError, nameKey, spanText, type Page, type Pin, type Role, type WorldView } from '@world-building/core';
+import { MAX_PAGE_BYTES, NotFound, STORY, UserError, lensState, nameKey, partsOf, spanText, splitPage, storyIn, unknownLenses, type Page, type Pin, type Role, type WorldView } from '@world-building/core';
 import type { Edit, WorldService } from '../service.ts';
 
 type Json = Record<string, unknown>;
@@ -37,12 +37,19 @@ const findFolder = (v: WorldView, path: string) => {
   return f;
 };
 const line = (v: WorldView, p: Page) => ({ name: p.name, folder: v.path(p.folderId).join('/') || undefined, years: p.span && spanText(p.span) });
-const saved = (p: Page) => json({ saved: p.name, id: p.id, version: p.version });
+/** Says it when a page uses a lens the world doesn't have: most often a typo. */
+const lensWarning = async (s: WorldService, p: Page) => {
+  if (!p.lenses?.length) return undefined;
+  const { lenses = [] } = await s.world(), unknown = unknownLenses(p, lenses);
+  return unknown.length ? `This world has no lens called ${unknown.join(' or ')}. Its lenses: ${lenses.map((l) => l.id).join(', ') || 'none'}. The text is saved; check the spelling, or ask the owner to set it up.` : undefined;
+};
+const saved = async (s: WorldService, p: Page) => json({ saved: p.name, id: p.id, version: p.version, warning: await lensWarning(s, p) });
 
 async function full(s: WorldService, v: WorldView, p: Page) {
   return {
     ...line(v, p), id: p.id, version: p.version, updatedAt: p.updatedAt, updatedBy: p.updatedBy,
-    linksTo: v.linksTo(p).map((x) => x.name), linkedFrom: v.linkedFrom(p).map((x) => x.name), missingPages: v.missing(p), content: await s.content(p),
+    linksTo: v.linksTo(p).map((x) => x.name), linkedFrom: v.linkedFrom(p).map((x) => x.name), missingPages: v.missing(p),
+    lenses: v.data.world.lenses?.length ? Object.fromEntries(v.data.world.lenses.map((l) => [l.id, lensState(p, l.id)])) : undefined, content: await s.content(p),
   };
 }
 
@@ -78,7 +85,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'get_page', title: 'Read a page', needs: 'viewer',
-    description: 'One page: its text with front matter, its version, what it links to and what links to it.',
+    description: 'One page: its whole text with front matter and the notes of every lens, its version, what it links to and what links to it.',
     inputSchema: obj({ page: PAGE }, ['page']),
     run: async (s, a) => { const v = await s.view(); return json(await full(s, v, find(v, need(a, 'page')))); },
   },
@@ -102,6 +109,28 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'get_lens', title: 'Read one lens', needs: 'viewer',
+    description: `Only the notes of one lens (such as art), or only the ${STORY}, of a page and the pages linked to it. Use it to collect what one job needs, such as everything about how a place and its people look. The number of a note is its place on the page now; it changes when notes are added.`,
+    inputSchema: obj({ page: PAGE, lens: str(`The lens, or "${STORY}" for the text of the pages without any lens.`), depth: num('How many links away, 0 (only this page) to 3. Default 1.'), max_chars: num('How much text to return at most. Default 40000, at most 120000.') }, ['page', 'lens']),
+    run: async (s, a) => {
+      const v = await s.view(), lens = need(a, 'lens').trim().toLowerCase(), known = [STORY, ...(v.data.world.lenses ?? []).map((l) => l.id)];
+      if (!known.includes(lens) && !v.data.pages.some((p) => p.lenses?.includes(lens))) throw new NotFound(`This world has no lens called ${lens}. Choose from: ${known.join(', ')}.`);
+      const depth = Math.min(3, Math.max(0, optNum(a, 'depth') ?? 1)), max = Math.min(120_000, optNum(a, 'max_chars') ?? 40_000);
+      const out: string[] = [], rest: string[] = [];
+      let used = 0;
+      for (const { page: p } of v.around(find(v, need(a, 'page')), depth)) {
+        if (used >= max) { rest.push(`${p.name}: left out, there was no room. Ask for it on its own.`); continue; }
+        const { body } = splitPage(await s.content(p));
+        const found = lens === STORY ? [storyIn(body)].filter(Boolean).map((text) => `<${STORY} page="${p.name}">\n${text}\n</${STORY}>`)
+          : partsOf(body).filter((x) => x.lens === lens).map((x) => `<${lens} page="${p.name}" number="${x.number}">\n${x.text}\n</${lens}>`);
+        if (!found.length) rest.push(`${p.name}: ${lens !== STORY && lensState(p, lens) === 'not needed' ? `has no ${lens}, on purpose` : `no ${lens} written yet`}`);
+        used += found.join('').length;
+        out.push(...found);
+      }
+      return [...out, rest.join('\n')].filter(Boolean).join('\n\n');
+    },
+  },
+  {
     name: 'get_timeline', title: 'Read the timeline', needs: 'viewer',
     description: 'Pages with years in order, optionally only those that touch a period or are in a folder.',
     inputSchema: obj({ from: num('First year.'), to: num('Last year.'), folder: FOLDER }),
@@ -113,7 +142,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: 'find_loose_ends', title: 'Find loose ends', needs: 'viewer',
-    description: 'Links to pages that do not exist yet, most wanted first, and pages without any links.',
+    description: 'Links to pages that do not exist yet, most wanted first, pages without any links, and per lens the pages where it is still missing.',
     inputSchema: obj({}),
     run: async (s) => json((await s.view()).looseEnds()),
   },
@@ -170,7 +199,7 @@ export const TOOLS: ToolDef[] = [
       for (const p of a.pages as Json[]) {
         try {
           const page = await s.createPage({ name: need(p, 'name'), content: String(p.content ?? ''), folderId: await s.ensureFolder(p.folder as string | undefined) });
-          out.push({ created: page.name, id: page.id, version: page.version });
+          out.push({ created: page.name, id: page.id, version: page.version, warning: await lensWarning(s, page) });
         } catch (e) { if (!(e instanceof UserError)) throw e; out.push({ failed: p.name, why: e.message }); }
       }
       return json(out);
@@ -182,7 +211,7 @@ export const TOOLS: ToolDef[] = [
     inputSchema: obj({ page: PAGE, edits: { type: 'array', minItems: 1, items: obj({ old_text: str('Exact text to replace.'), new_text: str('What to put there.') }, ['old_text', 'new_text']) }, expectedVersion: VERSION }, ['page', 'edits']),
     run: async (s, a) => {
       if (!Array.isArray(a.edits) || !a.edits.length) throw new UserError('edits must be a list.');
-      return saved(await s.editPage(find(await s.view(), need(a, 'page')).id, a.edits as Edit[], optNum(a, 'expectedVersion')));
+      return saved(s, await s.editPage(find(await s.view(), need(a, 'page')).id, a.edits as Edit[], optNum(a, 'expectedVersion')));
     },
   },
   {
@@ -192,7 +221,7 @@ export const TOOLS: ToolDef[] = [
     run: async (s, a) => {
       if (typeof a.content !== 'string') throw new UserError('content is required.');
       if (typeof a.expectedVersion !== 'number') throw new UserError('expectedVersion is required: read the page first.');
-      return saved(await s.savePage(find(await s.view(), need(a, 'page')).id, a.content, a.expectedVersion));
+      return saved(s, await s.savePage(find(await s.view(), need(a, 'page')).id, a.content, a.expectedVersion));
     },
   },
   {
@@ -201,7 +230,7 @@ export const TOOLS: ToolDef[] = [
     inputSchema: obj({ page: PAGE, values: { type: 'object', description: 'For example { "start": 1200, "end": 1250, "year": null, "ruler": "[Ann]" }.', additionalProperties: true }, expectedVersion: VERSION }, ['page', 'values']),
     run: async (s, a) => {
       if (!a.values || typeof a.values !== 'object' || Array.isArray(a.values)) throw new UserError('values must be an object.');
-      return saved(await s.setMeta(find(await s.view(), need(a, 'page')).id, a.values as Json, optNum(a, 'expectedVersion')));
+      return saved(s, await s.setMeta(find(await s.view(), need(a, 'page')).id, a.values as Json, optNum(a, 'expectedVersion')));
     },
   },
   {
@@ -214,13 +243,13 @@ export const TOOLS: ToolDef[] = [
     name: 'move_page', title: 'Move a page', needs: 'editor',
     description: 'Move a page to another folder, which is made when it doesn\'t exist. Links keep working.',
     inputSchema: obj({ page: PAGE, folder: FOLDER }, ['page', 'folder']),
-    run: async (s, a) => { const p = find(await s.view(), need(a, 'page')); return saved(await s.movePage(p.id, await s.ensureFolder(a.folder as string))); },
+    run: async (s, a) => { const p = find(await s.view(), need(a, 'page')); return saved(s, await s.movePage(p.id, await s.ensureFolder(a.folder as string))); },
   },
   {
     name: 'restore_version', title: 'Restore a version', needs: 'editor',
     description: 'Bring back an older text of a page as its newest version.',
     inputSchema: obj({ page: PAGE, versionId: str('An id from get_page_history.') }, ['page', 'versionId']),
-    run: async (s, a) => saved(await s.restoreVersion(find(await s.view(), need(a, 'page')).id, need(a, 'versionId'))),
+    run: async (s, a) => saved(s, await s.restoreVersion(find(await s.view(), need(a, 'page')).id, need(a, 'versionId'))),
   },
   {
     name: 'set_folder', title: 'Create or change a folder', needs: 'editor',

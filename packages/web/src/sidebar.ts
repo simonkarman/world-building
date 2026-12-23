@@ -1,6 +1,7 @@
 import { TOP, nameKey, type Folder, type Page } from '@world-building/core';
 import { logout } from './auth.ts';
 import { IC } from './icons.ts';
+import { lensDots } from './lenses.ts';
 import { deletePage } from './page.ts';
 import { S, canEdit, change, newPage, openPage, openTab, worldId } from './state.ts';
 import { $, ask, attempt, confirm, dialog, esc, local, menu, plural, toast } from './ui.ts';
@@ -42,7 +43,7 @@ export function paintSidebar(root: HTMLElement) {
   if (isStrip()) { paintStrip(root); return; }
   const { world } = S.view.data, many = S.me.worlds.length > 1, scroll = root.querySelector('.tree')?.scrollTop ?? 0;
   const active = S.active?.split('/') ?? [];
-  const pageRow = (p: Page, d: number) => `<li><a class="trow" style="--d:${d}" draggable="${canEdit()}" data-page="${p.id}" href="#/${world.id}/page/${p.id}" ${active[0] === 'page' && active[1] === p.id ? 'aria-current="page"' : ''}><span class="tn">${esc(p.name)}</span></a></li>`;
+  const pageRow = (p: Page, d: number) => `<li><a class="trow" style="--d:${d}" draggable="${canEdit()}" data-page="${p.id}" href="#/${world.id}/page/${p.id}" ${active[0] === 'page' && active[1] === p.id ? 'aria-current="page"' : ''}><span class="tn">${esc(p.name)}</span>${lensDots(p)}</a></li>`;
   const folderRow = (f: Folder, d: number): string => {
     const on = opened().has(f.id);
     return `<li><div class="trow folder" style="--d:${d}" draggable="${canEdit()}" data-folder="${f.id}"><button class="tbtn" data-toggle="${f.id}" aria-expanded="${on}"><span class="chev">${IC.chev}</span>${f.icon ? `<span class="emoji">${esc(f.icon)}</span>` : ''}<span class="tn">${esc(f.name)}</span></button>

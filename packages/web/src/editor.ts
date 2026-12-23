@@ -5,6 +5,8 @@ import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import { Decoration, EditorView, MatchDecorator, ViewPlugin, keymap, placeholder, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
+import { isLensId, lensLines, lensName } from '@world-building/core';
+import { lensClass, worldLenses } from './lenses.ts';
 import { S } from './state.ts';
 import { toast } from './ui.ts';
 
@@ -27,10 +29,31 @@ const pageLinks = (() => {
   }, { decorations: (v) => v.decorations });
 })();
 
-/** After "[": the names of all pages. After "](image:": the names of all images. */
+/** Gives the lines of a note the colour of their lens. */
+const notes = (() => {
+  const build = (v: EditorView): DecorationSet => {
+    const doc = v.state.doc, lines = lensLines(doc.toString().split('\n'));
+    return Decoration.set(lines.flatMap((l, i) => l.lens ? [Decoration.line({ class: `cm-lens ${lensClass(l.lens)}${l.edge ? ` cm-edge cm-${l.edge}` : ''}` }).range(doc.line(i + 1).from)] : []));
+  };
+  return ViewPlugin.fromClass(class {
+    decorations: DecorationSet;
+    constructor(v: EditorView) { this.decorations = build(v); }
+    update(u: ViewUpdate) { if (u.docChanged) this.decorations = build(u.view); }
+  }, { decorations: (v) => v.decorations });
+})();
+
+/** After "[": the names of all pages. After "](image:": the names of all images. After ":::": the lenses. */
 function complete(c: CompletionContext) {
   const image = c.matchBefore(/\]\(image:[^)\s]*/);
   if (image) return { from: image.from + 8, options: S.view.data.images.map((i): Completion => ({ label: i.name, type: 'image' })) };
+  const lens = c.matchBefore(/^:::[a-z0-9-]*/i);
+  if (lens) return {
+    from: lens.from + 3, validFor: /^[a-z0-9-]*$/i,
+    options: worldLenses().map((l): Completion => ({
+      label: l.id, detail: lensName(l.id) === l.id ? '' : lensName(l.id), type: 'lens',
+      apply: (v, _c, from, to) => v.dispatch({ changes: { from, to, insert: `${l.id}\n\n:::` }, selection: { anchor: from + l.id.length + 1 }, userEvent: 'input.complete' }),
+    })),
+  };
   const at = c.matchBefore(/(?<!\\)\[[^[\]\n|]*/);
   if (!at) return null;
   return {
@@ -45,7 +68,7 @@ function complete(c: CompletionContext) {
   };
 }
 
-export interface MarkdownEditor { text(): string; set(text: string): void; focus(): void; destroy(): void }
+export interface MarkdownEditor { text(): string; set(text: string): void; focus(): void; destroy(): void; /** Starts a new note at the end and puts the cursor in it. */ addNote(lens: string): void }
 
 export function markdownEditor(parent: HTMLElement, text: string, onEdit: () => void, onDone: () => void): MarkdownEditor {
   let quiet = false;
@@ -78,7 +101,7 @@ export function markdownEditor(parent: HTMLElement, text: string, onEdit: () => 
       extensions: [
         history(), closeBrackets(), autocompletion({ override: [complete], icons: false }),
         keymap.of([{ key: 'Mod-Enter', run: () => { onDone(); return true; } }, ...closeBracketsKeymap, ...completionKeymap, ...markdownKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
-        markdown({ base: markdownLanguage }), syntaxHighlighting(look), pageLinks, EditorView.lineWrapping,
+        markdown({ base: markdownLanguage }), syntaxHighlighting(look), pageLinks, notes, EditorView.lineWrapping,
         placeholder('Write here. Type [ to link to another page, and paste or drop images.'),
         EditorView.contentAttributes.of({ 'aria-label': 'Page text', spellcheck: 'true' }),
         EditorView.updateListener.of((u) => { if (u.docChanged && !quiet) onEdit(); }),
@@ -92,6 +115,12 @@ export function markdownEditor(parent: HTMLElement, text: string, onEdit: () => 
   return {
     text: () => view.state.doc.toString(),
     set: (doc) => { quiet = true; view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: doc } }); quiet = false; },
+    addNote: (lens) => {
+      if (!isLensId(lens)) return;
+      const doc = view.state.doc.toString(), gap = !doc ? '' : doc.endsWith('\n\n') ? '' : doc.endsWith('\n') ? '\n' : '\n\n', add = `${gap}:::${lens}\n\n:::\n`;
+      view.dispatch({ changes: { from: doc.length, insert: add }, selection: { anchor: doc.length + gap.length + 4 + lens.length }, scrollIntoView: true });
+      view.focus();
+    },
     focus: () => view.focus(),
     destroy: () => view.destroy(),
   };

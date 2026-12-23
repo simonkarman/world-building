@@ -63,6 +63,31 @@ test('writing and reading a small world', async () => {
   assert.deepEqual((await tool(key, 'restore_deleted', { deletionId: d.id })).json.restored, ['Ann']);
 });
 
+test('lenses: one lens of a page and the pages around it', async () => {
+  const { tool, rpc, admin, w, editor: { key } } = await setup();
+  const lenses = [{ id: 'Mechanics', colour: 'blue', note: 'Exact words.' }, { id: 'art', colour: 'green', sidebar: false }];
+  assert.deepEqual((await admin('PUT', `/worlds/${w.id}`, { lenses })).body.lenses, [{ id: 'mechanics', colour: 'blue', note: 'Exact words.', sidebar: true }, { id: 'art', colour: 'green', sidebar: false }]);
+  for (const bad of [[{ id: 'story', colour: 'blue' }], [{ id: 'a b!', colour: 'blue' }], [{ id: 'a', colour: 'red' }], [lenses[1], lenses[1]]]) assert.equal((await admin('PUT', `/worlds/${w.id}`, { lenses: bad })).status, 400);
+  assert.match((await rpc(key, 'initialize', {})).body.result.instructions, /- mechanics \(Mechanics\): Exact words\./);
+  await tool(key, 'create_pages', { pages: [
+    { name: 'Meteorites', content: 'They fall.\n\n:::art\nMatte.\n:::\n\nThey hum near [Golems].\n\n:::art\nNo glow.\n\nNever.\n:::' },
+    { name: 'Golems', content: '---\nwithout: [art]\n---\n\nThey rise.\n\n:::mechanics\nTransform it.\n:::' },
+    { name: 'Hunters', content: 'They look for [Meteorites].' },
+  ] });
+  assert.equal((await tool(key, 'get_lens', { page: 'meteorites', lens: 'Art' })).text,
+    '<art page="Meteorites" number="1">\nMatte.\n</art>\n\n<art page="Meteorites" number="2">\nNo glow.\n\nNever.\n</art>\n\nGolems: has no art, on purpose\nHunters: no art written yet');
+  assert.equal((await tool(key, 'get_lens', { page: 'Meteorites', lens: 'story', depth: 0 })).text, '<story page="Meteorites">\nThey fall.\n\nThey hum near [Golems].\n</story>');
+  assert.match((await tool(key, 'get_lens', { page: 'Meteorites', lens: 'atr' })).text, /no lens called atr.*story, mechanics, art/);
+  const page = (await tool(key, 'get_page', { page: 'Golems' })).json;
+  assert.deepEqual(page.lenses, { mechanics: 'written', art: 'not needed' });
+  assert.match(page.content, /:::mechanics\nTransform it/);
+  assert.deepEqual((await tool(key, 'find_loose_ends')).json.missingLenses, { mechanics: ['Hunters', 'Meteorites'], art: ['Hunters'] });
+  assert.match((await tool(key, 'edit_page', { page: 'Hunters', edits: [{ old_text: 'They', new_text: ':::atr\nx\n:::\n\nThey' }] })).json.warning, /no lens called atr/);
+  assert.equal((await tool(key, 'set_metadata', { page: 'Golems', values: { without: null } })).json.warning, undefined);
+  await admin('PUT', `/worlds/${w.id}`, { name: 'Kimora' });
+  assert.equal((await admin('GET', `/worlds/${w.id}`)).body.world.lenses.length, 2);
+});
+
 test('images and map pins', async () => {
   const { tool, editor: { key } } = await setup();
   const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(4)]).toString('base64');

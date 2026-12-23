@@ -1,4 +1,4 @@
-import { Forbidden, NotFound, UserError, checkName, type McpKey, type Role, type World } from '@world-building/core';
+import { Forbidden, LENS_COLOURS, NotFound, STORY, UserError, checkName, isLensId, type Lens, type McpKey, type Role, type World } from '@world-building/core';
 import { hashKey, newId, newKey } from './keys.ts';
 import { checkIcon } from './service.ts';
 import type { Row, Store } from './store/store.ts';
@@ -100,10 +100,27 @@ export class Access {
   }
 }
 
+function checkLenses(raw: unknown): Lens[] {
+  if (!Array.isArray(raw) || raw.length > 12) throw new UserError('A world can have at most 12 lenses.');
+  const seen = new Set<string>();
+  return raw.map((l: Partial<Lens>): Lens => {
+    const id = String(l?.id ?? '').trim().toLowerCase().replace(/\s+/g, '-');
+    if (id === STORY) throw new UserError('Story is the text of the page itself, so it can\'t be a lens.');
+    if (!isLensId(id)) throw new UserError('A lens name has letters, numbers and dashes, and starts with a letter.');
+    if (seen.has(id)) throw new UserError(`There is already a lens called ${id}.`);
+    seen.add(id);
+    if (!LENS_COLOURS.includes(l.colour!)) throw new UserError(`A lens is ${LENS_COLOURS.join(', ')}.`);
+    const note = String(l.note ?? '').trim();
+    if (note.length > 1000) throw new UserError('Keep the text about a lens under 1000 characters.');
+    return { id, colour: l.colour!, note: note || undefined, sidebar: l.sidebar !== false };
+  });
+}
+
 function applyWorld(w: World, f: Record<string, unknown>): World {
   const next = { ...w };
   if (f.name !== undefined) next.name = checkName(f.name, 'world');
   if (f.icon !== undefined) next.icon = checkIcon(f.icon);
+  if (f.lenses !== undefined) next.lenses = checkLenses(f.lenses);
   for (const k of ['description', 'instructions'] as const) if (f[k] !== undefined) {
     const text = String(f[k] ?? '').trim();
     if (text.length > 10_000) throw new UserError(`Keep the ${k} under 10,000 characters.`);

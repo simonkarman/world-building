@@ -11,6 +11,11 @@ Live at https://world-building.aws.karman.dev. Built like [tracker](https://gith
   Capitals don't matter, and two pages can't have the same name. Renaming a page updates the links to it.
 - A link to a page that doesn't exist yet is dashed. Click it to write that page.
 - `![caption](image:name.png)` shows an image. Paste or drop one in the editor to add it.
+- Lenses look at the same subject in another way, such as mechanics or art. Their notes stand in the text,
+  each on lines of its own from `:::art` to `:::`. Everything else is the story. An admin sets up the lenses
+  of a world in Settings > Lenses: colour, how an AI should treat it, and whether the sidebar shows which
+  pages have it. A lens that is not set up works too, in grey. `without: [art]` in the front matter says that
+  a page is not meant to have one.
 - Properties are front matter: free form, with three names that mean something. `year` is one moment;
   `start` with an optional `end` is a period. They are whole numbers and can be negative. Pages with
   years are on the timeline. A value can hold a link too: `ruler: "[Page Name]"`.
@@ -103,10 +108,12 @@ server never mentions worlds: a client only knows the one its key opens. Keys ar
 
 | Role | Tools |
 |---|---|
-| Viewer | `get_overview`, `list_pages`, `get_page`, `get_linked_pages`, `get_timeline`, `find_loose_ends`, `get_page_history`, `list_images`, `get_image`, `get_maps` |
+| Viewer | `get_overview`, `list_pages`, `get_page`, `get_linked_pages`, `get_lens`, `get_timeline`, `find_loose_ends`, `get_page_history`, `list_images`, `get_image`, `get_maps` |
 | Editor | also `create_pages`, `edit_page`, `update_page`, `set_metadata`, `rename_page`, `move_page`, `restore_version`, `set_folder`, `set_order`, `delete_page`, `delete_folder`, `list_deleted`, `restore_deleted`, `add_image`, `create_map`, `set_pins` |
 
 `get_linked_pages` is the spider web: a page with everything up to three links away, nearest first.
+
+`get_lens` gives only one lens, or only the story, of a page and the pages around it.
 
 ```sh
 claude mcp add --transport http my-world https://world-building.aws.karman.dev/mcp --header "Authorization: Bearer $KEY"
